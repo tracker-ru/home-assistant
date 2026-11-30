@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 import logging
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 from freezegun.api import FrozenDateTimeFactory
@@ -187,6 +187,46 @@ async def test_template_recovers(
     hass.states.async_set("sensor.temp", "21.5")
     await _advance(hass, freezer, 60)
     assert aioclient_mock.mock_calls[1][2] == {"message": "t=21.5"}
+
+
+@pytest.mark.parametrize(
+    "heartbeat_options",
+    [{CONF_INTERVAL: 60, CONF_MESSAGE: "{{ states('sensor.temp') }}"}],
+)
+async def test_message_failure_does_not_skip_ping(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    heartbeat_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Любой сбой подготовки message → пинг без сообщения и warning, тик не падает."""
+    hass.states.async_set("sensor.temp", "21.5")
+    aioclient_mock.post(PING_URL, status=200)
+    with (
+        patch(
+            "custom_components.tracker_ru.heartbeat.sanitize_message",
+            side_effect=AttributeError("boom"),
+        ),
+        caplog.at_level(logging.WARNING),
+    ):
+        await _setup(hass, heartbeat_entry)
+        await _advance(hass, freezer, 60)
+
+    assert aioclient_mock.call_count == 2
+    assert [call[2] for call in aioclient_mock.mock_calls] == [None, None]
+    assert hass.states.get(PING_OK).state == STATE_ON
+    warnings = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and r.name.startswith("custom_components")
+    ]
+    assert len(warnings) == 1
+    assert "без сообщения" in warnings[0].getMessage()
+
+    # Без сбоя тот же шаблон уходит строкой, как есть.
+    await _advance(hass, freezer, 60)
+    assert aioclient_mock.mock_calls[2][2] == {"message": "21.5"}
 
 
 async def test_rate_limited_skips_tick_without_retry(

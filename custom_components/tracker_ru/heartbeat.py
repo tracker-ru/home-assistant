@@ -232,10 +232,19 @@ class HeartbeatPinger:
         return result
 
     def _render_message(self) -> str | None:
-        """Отрисовать шаблон; при ошибке пинг уходит без сообщения."""
+        """Сообщение пинга; любой сбой — пинг уходит без сообщения, тик не падает."""
+        try:
+            return self._render_template()
+        except Exception as err:  # noqa: BLE001 — пинг важнее сообщения
+            self._warn_message("сбой подготовки сообщения", repr(err))
+            return None
+
+    def _render_template(self) -> str | None:
+        """Отрисовать шаблон строкой; при ошибке шаблона — None."""
         if self._template is None:
             return None
-        info = self._template.async_render_to_info()
+        # parse_result=False: "21.5" и "True" остаются строками, а не float/bool.
+        info = self._template.async_render_to_info(parse_result=False)
         try:
             text = info.result()
         except TemplateError as err:
@@ -250,8 +259,9 @@ class HeartbeatPinger:
         if bad:
             self._warn_message("недоступны сущности", ", ".join(bad))
             return None
+        message = sanitize_message(text) or None
         self._message_warned = False
-        return sanitize_message(text) or None
+        return message
 
     def _warn_message(self, reason: str, detail: object) -> None:
         # Warning один раз на серию сбоев, дальше debug — без спама каждый тик.
