@@ -4,7 +4,7 @@
 
 Тесты: `pytest` + `pytest-homeassistant-custom-component`, прогон на HA 2026.3.1 (0.13.317) и 2026.10.4 (0.13.375). Живая проверка L1–L8 (план §7) идёт отдельно, на стенде; здесь только автотесты.
 
-В колонке «Тест» указано `файл::тест` без префикса `tests/`. Тесты `test_edge_*` добавлены на шаге S8. Статус «баг» означает, что тест красный или `xfail` и описывает дефект из раздела «Найденные дефекты».
+В колонке «Тест» указано `файл::тест` без префикса `tests/`. Тесты `test_edge_*` добавлены на шаге S8. Пометка «баг Bn, исправлен» ведёт на дефект из раздела «Найденные дефекты»: тест его воспроизводил и после фикса зелёный.
 
 ## 1. Config flow
 
@@ -134,7 +134,8 @@
 | P5 | Ошибка свежего GET: 403, таймаут, 404 (монитор удалён), 401 | `HomeAssistantError`, toggle не вызван | test_services::test_get_errors_before_toggle, test_edge_services::test_get_failure_never_toggles |
 | P6 | Не устройство монитора: нет такого, heartbeat-entry, чужая интеграция; API-entry выгружена | `not_monitor_device` / `api_entry_not_loaded` | test_services::test_pause_requires_monitor_device, test_edge_services::test_pause_rejects_device_of_other_integration |
 | P7 | Не-админ HA | `Unauthorized`, запросов нет | test_services::test_pause_admin_only |
-| P8 | Два `pause_monitor` одновременно | toggle один раз, монитор на паузе | test_edge_services::test_concurrent_pause_toggles_once — **находка B3, xfail** |
+| P8 | Два `pause_monitor` одновременно | toggle один раз, монитор на паузе | test_edge_services::test_concurrent_pause_toggles_once — баг B3, исправлен |
+| P9 | Lock: первый вызов упал на GET; одновременные pause и resume; два разных монитора | lock отпущен, второй вызов ставит паузу; вызовы идут как последовательные, побеждает последний; разные мониторы параллельно | test_edge_services::test_lock_released_after_get_error, ::test_concurrent_pause_then_resume_last_wins, ::test_lock_is_per_monitor |
 
 ## 7. Вебхук
 
@@ -150,7 +151,11 @@
 | W8 | Тело > 64 КБ (с Content-Length, chunked, cloudhook); ровно 64 КБ | 413 до проверки подписи / 200 | test_webhook::test_body_too_large, ::test_body_too_large_chunked, test_edge_webhook::test_cloudhook_body_too_large |
 | W9 | Окно свежести 15 мин: 14 мин, часы впереди, старше, без пояса, мусор, нет поля | в окне — событие, иначе 200 без обработки | test_webhook::test_replay_rejected |
 | W10 | Граница ровно 15 мин, время в МСК, unix-время строкой и числом | граница включительно, пояс учитывается, unix — отказ | test_edge_webhook::test_freshness_window_boundaries, ::test_numeric_timestamp_rejected |
-| W11 | Повтор того же подписанного тела в окне (ретрай Tracker.ru, перехват) | автоматизация срабатывает один раз | test_edge_webhook::test_duplicate_delivery_processed_once — **находка B2, xfail** |
+| W11 | Повтор того же подписанного тела в окне (ретрай Tracker.ru, перехват) | автоматизация срабатывает один раз | test_edge_webhook::test_duplicate_delivery_processed_once — баг B2, исправлен |
+| W11a | Отпечаток живёт до `timestamp` + 15 мин: повтор на границе окна, часы Tracker.ru впереди на 10 мин (повтор через 20 и 25 мин); лимит 256 с вытеснением старого | повтор не срабатывает, пока тело проходит проверку свежести | test_edge_webhook::test_dedup_lives_until_body_window_ends, test_webhook::test_dedup_expiry_and_size_limit |
+| W11b | Три одинаковых запроса параллельно | одно событие | test_edge_webhook::test_concurrent_duplicates_processed_once |
+| W11c | Тело сначала с неверной подписью, затем с верной | верная доставка проходит: отвергнутое тело не запоминается | test_edge_webhook::test_rejected_body_does_not_poison_dedup |
+| W11d | Повтор не трогает «Вебхук получен» и event-сущность | состояния прежние | test_edge_webhook::test_duplicate_does_not_touch_received_sensor |
 | W12 | Два разных события подряд (разный timestamp) | оба доходят | test_edge_webhook::test_same_event_new_timestamp_processed_twice |
 | W13 | `entry_id` в payload | на шине всегда настоящий | test_edge_webhook::test_entry_id_in_payload_cannot_be_spoofed |
 | W14 | GET на адрес вебхука | до обработчика не доходит | test_edge_webhook::test_get_request_not_processed |
@@ -163,7 +168,7 @@
 
 | # | Сценарий | Ожидаемо | Тест |
 |---|---|---|---|
-| D1 | Heartbeat: `ping_token` скрыт | так | test_diagnostics::test_heartbeat_diagnostics |
+| D1 | Heartbeat: `ping_token` и имя записи (в нём начало токена) скрыты | так | test_diagnostics::test_heartbeat_diagnostics |
 | D2 | API: PAT, `token`/`ping_url` heartbeat, `basic_auth_user`, `custom_headers`, `error_status`, `expected_keyword` скрыты, `url` — только схема и хост | так | test_diagnostics::test_api_diagnostics, ::test_host_only |
 | D3 | Вебхук: `webhook_id` и секрет скрыты | так | test_diagnostics::test_webhook_diagnostics |
 | D4 | После сетевой ошибки, текст которой содержит URL с токеном | в diagnostics нет токена, `/api/urls`, `Bearer` | test_edge_api::test_diagnostics_after_network_error_has_no_secrets |
@@ -177,10 +182,10 @@
 | # | Где | Суть | Тест | Статус |
 |---|---|---|---|---|
 | B1 | `heartbeat.py`, `_render_message` | `Template.async_render_to_info` по умолчанию разбирает результат (`parse_result=True`): шаблон `{{ states('sensor.temp') }}` при состоянии `21.5` возвращает float. `sanitize_message` падает с `AttributeError`, исключение вылетает в тике до запроса, пинг не уходит ни разу. Монитор в кабинете уходит в down при живом HA, пользователь получает ложную тревогу. Нарушает S2: «ошибка шаблона → пинг без message, пинг не пропускается» | test_edge_heartbeat::test_template_with_non_string_result | исправлен в 51b9501, тест зелёный |
-| B2 | `webhook.py`, `_async_handle` | Дедупликации нет. Tracker.ru повторяет то же тело байт в байт (`sendWithRetry` переиспользует `payloadBytes`), а повтор подписанного тела внутри 15 минут обрабатывается второй раз. Автоматизация срабатывает дважды, если ответ 200 потерялся в сети. README при этом обещает, что «повтор перехваченного запроса не запустит автоматизацию»; это верно только после 15 минут | test_edge_webhook::test_duplicate_delivery_processed_once | `xfail(strict)`, решение за лидом |
-| B3 | `services.py`, `_async_set_active` | Между свежим GET и toggle нет блокировки. Два одновременных `pause_monitor` на один монитор (две автоматизации на одно событие) оба видят `active=true` и оба вызывают toggle, поэтому монитор остаётся в работе | test_edge_services::test_concurrent_pause_toggles_once | `xfail(strict)`, решение за лидом |
+| B2 | `webhook.py`, `_async_handle` | Дедупликации не было. Tracker.ru повторяет то же тело байт в байт (`sendWithRetry` переиспользует `payloadBytes`), а повтор подписанного тела внутри 15 минут обрабатывается второй раз. Автоматизация срабатывает дважды, если ответ 200 потерялся в сети. README при этом обещает, что «повтор перехваченного запроса не запустит автоматизацию»; это верно только после 15 минут | test_edge_webhook::test_duplicate_delivery_processed_once | исправлен в 51cbf63: sha256 тела до `timestamp` + 15 мин, не больше 256 |
+| B3 | `services.py`, `_async_set_active` | Между свежим GET и toggle не было блокировки. Два одновременных `pause_monitor` на один монитор (две автоматизации на одно событие) оба видят `active=true` и оба вызывают toggle, поэтому монитор остаётся в работе | test_edge_services::test_concurrent_pause_toggles_once | исправлен в 51cbf63: `asyncio.Lock` на (entry_id, url_id) |
 
-После фикса B2 или B3 `xfail(strict=True)` превращается в падение XPASS: маркер нужно снять в том же коммите.
+Ограничение после фикса B2: отпечатки живут в памяти и сбрасываются при перезапуске HA и reload записи (в том числе после смены секрета). Повтор, пришедший сразу после этого и не позже 15 минут от отправки, сработает ещё раз. Это описано в README.
 
 ## 10. Не покрыто автотестами
 
@@ -192,4 +197,5 @@
 | hassfest и HACS validation | Не pytest; ручной прогон `validate.yml` на S9 |
 | Тексты переводов по смыслу | Проверяются только ключи и плейсхолдеры; формулировки — ревью README и UI |
 | Смена `url` монитора с http на https (или типа на tcp) без перезапуска | Сущности монитора создаются один раз: SSL-сенсор появится только после reload entry. Тест не писал: ARCH такого требования не ставит, это ограничение, а не дефект |
+| Повтор вебхука после перезапуска HA или reload записи | Ограничение B2, описано в README; тест закрепил бы ограничение, а не требование |
 | Ветки `binary_sensor.py:38->exit`, `sensor.py:145->exit` | Недостижимы: платформы не подключаются для вебхук-entry и неизвестного типа |

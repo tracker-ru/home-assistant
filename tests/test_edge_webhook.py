@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import timedelta
 import hashlib
 import hmac
 import json
@@ -374,3 +376,98 @@ async def test_webhook_received_restored_after_restart(
     )
     await setup_entry(hass, webhook_entry)
     assert hass.states.get(sensor).state == restored
+
+
+@pytest.mark.parametrize(
+    ("timestamp", "retry_after"),
+    [
+        # Обычная отправка: повтор ровно на границе окна — всё ещё дубль.
+        (NOW, timedelta(minutes=15)),
+        # Часы Tracker.ru впереди на 10 минут: окно тела кончается через 25 минут,
+        # отпечаток должен жить столько же, а не 15 минут от приёма.
+        ("2026-11-30T12:10:00Z", timedelta(minutes=20)),
+        ("2026-11-30T12:10:00Z", timedelta(minutes=25)),
+    ],
+)
+async def test_dedup_lives_until_body_window_ends(  # noqa: PLR0917
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+    timestamp: str,
+    retry_after: timedelta,
+) -> None:
+    """Повтор, который ещё проходит проверку свежести, всегда ловится дедупом."""
+    freezer.move_to(NOW)
+    await setup_entry(hass, webhook_entry)
+    bus_events = async_capture_events(hass, "tracker_ru_event")
+    body = _body("url.down", timestamp=timestamp, url_id=5)
+    await _post(hass_client_no_auth, body)
+    freezer.tick(retry_after)
+    resp = await _post(hass_client_no_auth, body)
+    await hass.async_block_till_done()
+    assert resp.status == 200
+    assert len(bus_events) == 1
+
+
+async def test_concurrent_duplicates_processed_once(
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+) -> None:
+    """Одно тело двумя параллельными запросами → одно событие."""
+    freezer.move_to(NOW)
+    await setup_entry(hass, webhook_entry)
+    bus_events = async_capture_events(hass, "tracker_ru_event")
+    body = _body("url.down", url_id=5)
+    responses = await asyncio.gather(
+        *(_post(hass_client_no_auth, body) for _ in range(3))
+    )
+    await hass.async_block_till_done()
+    assert [resp.status for resp in responses] == [200, 200, 200]
+    assert len(bus_events) == 1
+
+
+async def test_rejected_body_does_not_poison_dedup(
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+) -> None:
+    """Тело с неверной подписью не запоминается: верная доставка того же тела проходит.
+
+    Иначе чужой без секрета мог бы заранее «погасить» настоящее событие.
+    """
+    freezer.move_to(NOW)
+    await setup_entry(hass, webhook_entry)
+    bus_events = async_capture_events(hass, "tracker_ru_event")
+    body = _body("url.down", url_id=5)
+    resp = await _post(hass_client_no_auth, body, "ff" * 32)
+    assert resp.status == 401
+    resp = await _post(hass_client_no_auth, body)
+    await hass.async_block_till_done()
+    assert resp.status == 200
+    assert len(bus_events) == 1
+
+
+async def test_duplicate_does_not_touch_received_sensor(
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+) -> None:
+    """Повтор не обновляет «Вебхук получен» и не дёргает event-сущность."""
+    freezer.move_to(NOW)
+    await setup_entry(hass, webhook_entry)
+    body = _body("url.down", url_id=5)
+    await _post(hass_client_no_auth, body)
+    await hass.async_block_till_done()
+    sensor = "sensor.tracker_ru_webhook_webhook_received"
+    event = "event.tracker_ru_webhook_events"
+    before = (hass.states.get(sensor).state, hass.states.get(event).state)
+
+    freezer.tick(timedelta(seconds=30))
+    await _post(hass_client_no_auth, body)
+    await hass.async_block_till_done()
+    assert (hass.states.get(sensor).state, hass.states.get(event).state) == before
