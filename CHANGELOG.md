@@ -2,7 +2,7 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
-## [0.1.0] — не выпущена
+## [0.1.0] — 2026-11-30
 
 Первая версия. Нужен Home Assistant 2026.3.0 или новее.
 
