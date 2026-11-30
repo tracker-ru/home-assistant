@@ -175,7 +175,7 @@
   "issues": {
     "monitor_not_found": {
       "title": "Tracker.ru: heartbeat monitor not found",
-      "description": "Tracker.ru does not accept pings from \"{title}\": the monitor was deleted, disabled, or its link was regenerated. Pings continue; the issue disappears after the first accepted ping. If the link changed, remove this entry and add it again with the new Ping URL."
+      "description": "Tracker.ru does not accept pings from \"{title}\": the monitor was deleted, disabled, or its link was regenerated. Pings continue; the issue disappears after the first accepted ping. If the link changed, paste the new Ping URL via \"Reconfigure\" on this entry."
     },
     "needs_secret": {
       "title": "Tracker.ru: monitor requires a secret",

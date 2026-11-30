@@ -2,18 +2,18 @@
 
 Для разработчика и QA: поднять настоящий Home Assistant 2026.10.x рядом с репо, без Docker, и подключить интеграцию из рабочей копии.
 
-Нужны Python 3.14 (`/opt/homebrew/bin/python3.14`), `uv`, свободный порт 8123 и интернет: при первом старте HA докачивает фронтенд и зависимости `default_config`.
+Нужны Python 3.14 (`python3.14`), `uv`, свободный порт 8123 и интернет: при первом старте HA докачивает фронтенд и зависимости `default_config`.
 
 ## Поднять
 
-Всё живёт вне репо, в каталоге `$L`. Например, в scratchpad сессии:
+Всё живёт вне репо, в каталоге `$L`:
 
 ```bash
-L=/private/tmp/claude-501/-Users-oleg-Projects-tracker-host-tracker/87550582-1530-4e91-b7e2-15b9a489ce0b/scratchpad/ha-live
-REPO=/Users/oleg/Projects/tracker/home-assistant
+L=<каталог стенда>
+REPO=<путь к клону>
 
 mkdir -p "$L/config/custom_components"
-uv venv -p /opt/homebrew/bin/python3.14 "$L/venv"
+uv venv -p python3.14 "$L/venv"
 VIRTUAL_ENV="$L/venv" uv pip install homeassistant==2026.10.4
 ln -sfn "$REPO/custom_components/tracker_ru" "$L/config/custom_components/tracker_ru"
 
