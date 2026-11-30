@@ -18,6 +18,7 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -28,6 +29,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.helpers.typing import UNDEFINED
 
 from .api import (
     TrackerApiClient,
@@ -59,6 +61,7 @@ from .const import (
     MIN_PING_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
+from .entity import MONITOR_HEARTBEAT, MONITOR_URL, parse_monitor_identifier
 from .heartbeat import (
     PingResult,
     async_send_ping,
@@ -148,6 +151,33 @@ async def _async_check_api_token(
     return token_id, {"base": error}
 
 
+async def _async_token_monitors(
+    hass: HomeAssistant, token: str
+) -> set[tuple[str, int]]:
+    """Мониторы, которые видит токен: (тип, id)."""
+    client = TrackerApiClient(
+        async_get_clientsession(hass), token, await async_user_agent(hass)
+    )
+    urls = await client.async_list("urls")
+    heartbeats = await client.async_list("heartbeats")
+    return {(MONITOR_URL, int(item["id"])) for item in urls} | {
+        (MONITOR_HEARTBEAT, int(item["id"])) for item in heartbeats
+    }
+
+
+def _entry_monitors(hass: HomeAssistant, entry: ConfigEntry) -> set[tuple[str, int]]:
+    """Мониторы API-entry по её устройствам: работает и у незагруженной entry."""
+    monitors: set[tuple[str, int]] = set()
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
+        for domain, identifier in device.identifiers:
+            if (
+                domain == DOMAIN
+                and (parsed := parse_monitor_identifier(identifier)) is not None
+            ):
+                monitors.add((parsed[1], parsed[2]))
+    return monitors
+
+
 def _heartbeat_options_schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
@@ -169,6 +199,11 @@ def _normalize_heartbeat_options(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_INTERVAL: int(user_input[CONF_INTERVAL]),
         CONF_MESSAGE: (user_input.get(CONF_MESSAGE) or "").strip(),
     }
+
+
+def _ping_unique_id(token: str) -> str:
+    """unique_id heartbeat-entry: хеш токена, сам токен в реестр не попадает."""
+    return hashlib.sha256(token.encode()).hexdigest()[:16]
 
 
 def _parse_secret(value: str) -> str | None:
@@ -260,10 +295,58 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Перенастройка: своя форма у каждого типа entry."""
+        kind = self._get_reconfigure_entry().data[CONF_KIND]
+        if kind == KIND_HEARTBEAT:
+            return await self.async_step_reconfigure_heartbeat()
+        if kind == KIND_API:
+            return await self.async_step_reconfigure_api()
+        return await self.async_step_reconfigure_webhook()
+
+    async def async_step_reconfigure_heartbeat(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Heartbeat: новый Ping URL (перевыпуск ссылки) с тестовым пингом."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = parse_ping_token(user_input[CONF_PING_URL])
+            if token is None:
+                errors[CONF_PING_URL] = "invalid_ping_url"
+            else:
+                unique_id = _ping_unique_id(token)
+                if any(
+                    other.unique_id == unique_id and other.entry_id != entry.entry_id
+                    for other in self._async_current_entries(include_ignore=False)
+                ):
+                    return self.async_abort(reason="already_configured")
+                error = await self._async_test_ping(token)
+                if error is None:
+                    old_title = f"Heartbeat {mask_token(entry.data[CONF_PING_TOKEN])}"
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        unique_id=unique_id,
+                        # Своё имя записи пользователя не трогаем.
+                        title=f"Heartbeat {mask_token(token)}"
+                        if entry.title == old_title
+                        else UNDEFINED,
+                        data_updates={CONF_PING_TOKEN: token},
+                    )
+                errors["base"] = error
+        schema = vol.Schema({vol.Required(CONF_PING_URL): TextSelector()})
+        if user_input is not None:
+            schema = self.add_suggested_values_to_schema(
+                schema, {CONF_PING_URL: user_input[CONF_PING_URL]}
+            )
+        return self.async_show_form(
+            step_id="reconfigure_heartbeat", data_schema=schema, errors=errors
+        )
+
+    async def async_step_reconfigure_webhook(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Вебхук: заменить секрет после перевыпуска в кабинете."""
         entry = self._get_reconfigure_entry()
-        if entry.data[CONF_KIND] != KIND_WEBHOOK:
-            return self.async_abort(reason="reconfigure_unsupported")
         try:
             url, _ = await async_webhook_url(
                 self.hass,
@@ -285,7 +368,7 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
                     entry, data_updates={CONF_WEBHOOK_SECRET: secret}
                 )
         return self.async_show_form(
-            step_id="reconfigure",
+            step_id="reconfigure_webhook",
             data_schema=_SECRET_SCHEMA,
             errors=errors,
             description_placeholders={"webhook_url": url},
@@ -302,6 +385,8 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
             if not errors:
                 await self.async_set_unique_id(token_id)
                 self._abort_if_unique_id_configured()
+                if self._api_token_in_use(token_id):
+                    return self.async_abort(reason="already_configured")
                 return self.async_create_entry(
                     title="Tracker.ru API",
                     data={CONF_KIND: KIND_API, CONF_API_TOKEN: token},
@@ -324,13 +409,65 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             token = user_input[CONF_API_TOKEN].strip()
-            _, errors = await _async_check_api_token(self.hass, token)
-            if not errors:
-                return self.async_update_reload_and_abort(
-                    self._get_reauth_entry(), data_updates={CONF_API_TOKEN: token}
-                )
+            entry = self._get_reauth_entry()
+            result, errors = await self._async_replace_api_token(entry, token)
+            if result is not None:
+                return result
         return self.async_show_form(
             step_id="reauth_confirm", data_schema=_TOKEN_SCHEMA, errors=errors
+        )
+
+    async def async_step_reconfigure_api(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Заменить токен API-entry: ротация в том же аккаунте."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = user_input[CONF_API_TOKEN].strip()
+            entry = self._get_reconfigure_entry()
+            result, errors = await self._async_replace_api_token(entry, token)
+            if result is not None:
+                return result
+        return self.async_show_form(
+            step_id="reconfigure_api", data_schema=_TOKEN_SCHEMA, errors=errors
+        )
+
+    def _api_token_in_use(self, token_id: str, exclude: str | None = None) -> bool:
+        """Токен с этим номером уже в другой API-entry: исходный или после ротации."""
+        return any(
+            entry.entry_id != exclude
+            and entry.data[CONF_KIND] == KIND_API
+            and token_id
+            in (entry.unique_id, parse_token_id(entry.data[CONF_API_TOKEN]))
+            for entry in self._async_current_entries(include_ignore=False)
+        )
+
+    async def _async_replace_api_token(
+        self, entry: ConfigEntry, token: str
+    ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
+        """Заменить токен API-entry: проверка прав, дублей и аккаунта.
+
+        unique_id не меняется: от него зависят id устройств и сущностей.
+        """
+        token_id, errors = await _async_check_api_token(self.hass, token)
+        if errors or token_id is None:
+            return None, errors
+        if self._api_token_in_use(token_id, exclude=entry.entry_id):
+            return self.async_abort(reason="already_configured"), {}
+        try:
+            monitors = await _async_token_monitors(self.hass, token)
+        except TrackerApiError:
+            return None, {"base": "cannot_connect"}
+        known = _entry_monitors(self.hass, entry)
+        # Публичный API не отдаёт аккаунт. Id мониторов глобальные: если и там,
+        # и там мониторы есть, но ни один не совпал — это другой аккаунт.
+        if known and monitors and not known & monitors:
+            return self.async_abort(reason="wrong_account"), {}
+        return (
+            self.async_update_reload_and_abort(
+                entry, data_updates={CONF_API_TOKEN: token}
+            ),
+            {},
         )
 
     async def async_step_heartbeat(
@@ -344,23 +481,16 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
             if token is None:
                 errors[CONF_PING_URL] = "invalid_ping_url"
             else:
-                await self.async_set_unique_id(
-                    hashlib.sha256(token.encode()).hexdigest()[:16]
-                )
+                await self.async_set_unique_id(_ping_unique_id(token))
                 self._abort_if_unique_id_configured()
-                result = await async_send_ping(
-                    async_get_clientsession(self.hass),
-                    token,
-                    None,
-                    await async_user_agent(self.hass),
-                )
-                if result is PingResult.OK:
+                error = await self._async_test_ping(token)
+                if error is None:
                     return self.async_create_entry(
                         title=f"Heartbeat {mask_token(token)}",
                         data={CONF_KIND: KIND_HEARTBEAT, CONF_PING_TOKEN: token},
                         options=options,
                     )
-                errors["base"] = _PING_ERRORS.get(result, "cannot_connect")
+                errors["base"] = error
 
         schema = vol.Schema({vol.Required(CONF_PING_URL): TextSelector()}).extend(
             _heartbeat_options_schema(user_input or {}).schema
@@ -372,6 +502,18 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="heartbeat", data_schema=schema, errors=errors
         )
+
+    async def _async_test_ping(self, token: str) -> str | None:
+        """Тестовый пинг без тела; ключ ошибки формы или None при успехе."""
+        result = await async_send_ping(
+            async_get_clientsession(self.hass),
+            token,
+            None,
+            await async_user_agent(self.hass),
+        )
+        if result is PingResult.OK:
+            return None
+        return _PING_ERRORS.get(result, "cannot_connect")
 
 
 class HeartbeatOptionsFlow(OptionsFlowWithReload):

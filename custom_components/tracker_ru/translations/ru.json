@@ -50,11 +50,31 @@
           "webhook_secret": "64 символа, показывается один раз при создании вебхука или перевыпуске секрета."
         }
       },
-      "reconfigure": {
+      "reconfigure_webhook": {
         "title": "Секрет вебхука Tracker.ru",
         "description": "Адрес вебхука: {webhook_url}\n\nВставьте новый секрет после перевыпуска в кабинете Tracker.ru и нажмите там «Тест».",
         "data": {
           "webhook_secret": "Секрет вебхука"
+        }
+      },
+      "reconfigure_heartbeat": {
+        "title": "Heartbeat: новый Ping URL",
+        "description": "Вставьте Ping URL после перевыпуска в кабинете Tracker.ru или Ping URL другого монитора. Перед сохранением Home Assistant отправит тестовый пинг.",
+        "data": {
+          "ping_url": "Ping URL или токен"
+        },
+        "data_description": {
+          "ping_url": "Скопируйте со страницы монитора в кабинете Tracker.ru."
+        }
+      },
+      "reconfigure_api": {
+        "title": "Tracker.ru: замена API-токена",
+        "description": "Вставьте новый токен того же аккаунта Tracker.ru с правами urls:read и heartbeats:read (для паузы мониторов добавьте urls:write). Устройства и сущности останутся прежними. После замены отзовите старый токен в кабинете.",
+        "data": {
+          "api_token": "API-токен"
+        },
+        "data_description": {
+          "api_token": "Токен показывается один раз при создании."
         }
       }
     },
@@ -76,8 +96,8 @@
       "reauth_successful": "Токен обновлён.",
       "no_external_https": "Нужен внешний HTTPS-адрес Home Assistant (Nabu Casa или свой домен): Tracker.ru не доставляет вебхуки на локальные и http-адреса.",
       "cloud_not_connected": "Home Assistant Cloud не подключён. Подключите и повторите.",
-      "reconfigure_successful": "Секрет обновлён.",
-      "reconfigure_unsupported": "Перенастроить можно только запись вебхука."
+      "reconfigure_successful": "Настройки обновлены.",
+      "wrong_account": "Токен от другого аккаунта Tracker.ru. Другой аккаунт добавляйте отдельной записью."
     }
   },
   "options": {

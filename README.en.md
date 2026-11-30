@@ -98,7 +98,7 @@ data:
   device_id: 0123456789abcdef0123456789abcdef  # pick the monitor device in the editor
 ```
 
-**One account — one API entry.** Home Assistant tells entries apart by the token number and cannot know that two tokens belong to the same account. Two entries with different tokens of one account create duplicate devices. When the token is revoked or needs replacing, Home Assistant asks for a new one itself (re-authentication). Do not add a second entry instead.
+**One account — one API entry.** Home Assistant tells entries apart by the token number and cannot know that two tokens belong to the same account. Two entries with different tokens of one account create duplicate devices. When the token is revoked, Home Assistant asks for a new one itself (re-authentication). To replace a token in advance, use "Reconfigure", see "Changing the Ping URL, token or secret". Do not add a second entry instead.
 
 ### Webhook
 
@@ -119,7 +119,7 @@ Steps:
 
 **A wrong secret burns the delivery limit.** When the signature does not match, Home Assistant rejects the request and Tracker.ru retries three more times: four attempts per event. The limit is 30 attempts per hour per webhook. So right after adding the webhook, and after every secret change, check it with "Test".
 
-If the secret was regenerated in your account, open "Reconfigure" on the entry, paste the new secret and press "Test" in your account.
+If the secret was regenerated in your account, replace it via "Reconfigure", see below.
 
 Entities:
 
@@ -147,6 +147,16 @@ If Home Assistant also has an API entry, an event about a monitor refreshes its 
 
 After removing a webhook entry, delete the webhook in your Tracker.ru account too.
 
+## Changing the Ping URL, token or secret
+
+Open Settings → Devices & services → Tracker.ru, press "⋮" on the entry → "Reconfigure". The entry, its devices, entities and history stay the same.
+
+- **Heartbeat** — paste the new Ping URL or token, for example after the link was regenerated in your account. The integration sends a test ping, as when adding, and saves the link only if the ping is accepted.
+- **API** — paste the new token. This is how to rotate a token on schedule without waiting for the old one to be revoked: create a new token in your account, replace it in Home Assistant, then revoke the old one. The token is checked as when adding. A token of another Tracker.ru account is rejected: the integration compares the monitors and refuses. Add another account as a separate entry.
+- **Webhook** — paste the new secret and press "Test" on the webhook in your account right away.
+
+The ping interval, message template and API polling interval are changed in "Configure", not here.
+
 ## Setup errors
 
 | Message | What to do |
@@ -162,16 +172,16 @@ After removing a webhook entry, delete the webhook in your Tracker.ru account to
 | The token lacks permissions: urls:read and heartbeats:read are required. | Create a token with the `urls:read` and `heartbeats:read` permissions. |
 | Tracker.ru denied access with this token. | Tracker.ru refused without a reason. Create a new token; if that does not help, contact support. |
 | The secret must be 64 characters (0–9, a–f). | Paste the whole webhook secret. |
-| This monitor is already added. | This heartbeat monitor, or a token with this number, is already set up in Home Assistant. Replace a token via re-authentication. |
+| This monitor is already added. | This heartbeat monitor, or a token with this number, is already set up in Home Assistant. Change the Ping URL or token via "Reconfigure" on the existing entry. |
 | Home Assistant needs an external HTTPS address (Nabu Casa or your own domain): Tracker.ru does not deliver webhooks to local or http addresses. | Set up an external HTTPS address, see "Webhook". |
 | Home Assistant Cloud is not connected. Connect it and try again. | You have a Nabu Casa subscription, but the cloud is offline. Connect it in Settings → Home Assistant Cloud. |
-| Only the webhook entry can be reconfigured. | The heartbeat interval and the API polling interval are changed in "Configure", the API token via re-authentication. |
+| This token belongs to a different Tracker.ru account. Add another account as a separate entry. | When replacing the token of an API entry, none of the new token's monitors matched the entry's monitors. Use a token of the same account or add a new entry. |
 
 ## Repairs
 
 The integration raises issues in Settings → System → Repairs and clears them once the problem is gone:
 
-- **heartbeat monitor not found** — Tracker.ru answers "not found" to the pings. The integration keeps pinging; the issue disappears after the first accepted ping. If the link was regenerated, remove the entry and add it again;
+- **heartbeat monitor not found** — Tracker.ru answers "not found" to the pings. The integration keeps pinging; the issue disappears after the first accepted ping. If the link was regenerated, paste the new one via "Reconfigure";
 - **monitor requires a secret** — see the table above;
 - **API requires the Pro plan** — the account moved from Pro to another plan. Monitor sensors are unavailable; heartbeat entries keep pinging;
 - **webhook signature mismatch** — the secret in Home Assistant differs from the one in your account. Update it via "Reconfigure" and press "Test".

@@ -188,6 +188,7 @@ async def test_reconfigure_updates_secret(
     hass.config.external_url = EXTERNAL_URL
     await setup_entry(hass, webhook_entry)
     result = await webhook_entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure_webhook"
     assert result["description_placeholders"]["webhook_url"] == (
         f"{EXTERNAL_URL}/api/webhook/{WEBHOOK_ID}"
     )
@@ -208,17 +209,10 @@ async def test_reconfigure_updates_secret(
 
 async def test_reconfigure_aborts(
     hass: HomeAssistant,
-    aioclient_mock: AiohttpClientMocker,
     webhook_entry: MockConfigEntry,
-    api_entry: MockConfigEntry,
     fake_cloud: ModuleType,
 ) -> None:
-    """Reconfigure не для вебхука или без адреса → abort."""
-    mock_api(aioclient_mock)
-    await setup_entry(hass, api_entry)
-    result = await api_entry.start_reconfigure_flow(hass)
-    assert result["reason"] == "reconfigure_unsupported"
-
+    """Reconfigure вебхука без внешнего адреса или облака → abort."""
     await setup_entry(hass, webhook_entry)
     result = await webhook_entry.start_reconfigure_flow(hass)
     assert result["reason"] == "no_external_https"

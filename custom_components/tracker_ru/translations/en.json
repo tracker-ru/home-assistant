@@ -50,11 +50,31 @@
           "webhook_secret": "64 characters, shown once when the webhook is created or its secret is regenerated."
         }
       },
-      "reconfigure": {
+      "reconfigure_webhook": {
         "title": "Tracker.ru webhook secret",
         "description": "Webhook URL: {webhook_url}\n\nPaste the new secret after regenerating it in your Tracker.ru account, then press \"Test\" there.",
         "data": {
           "webhook_secret": "Webhook secret"
+        }
+      },
+      "reconfigure_heartbeat": {
+        "title": "Heartbeat: new Ping URL",
+        "description": "Paste the Ping URL after regenerating it in your Tracker.ru account, or the Ping URL of another monitor. Home Assistant sends a test ping before saving.",
+        "data": {
+          "ping_url": "Ping URL or token"
+        },
+        "data_description": {
+          "ping_url": "Copy it from the monitor page in your Tracker.ru account."
+        }
+      },
+      "reconfigure_api": {
+        "title": "Tracker.ru: replace API token",
+        "description": "Paste a new token of the same Tracker.ru account with the urls:read and heartbeats:read permissions (add urls:write to pause monitors). Devices and entities stay as they are. After the replacement, revoke the old token in your account.",
+        "data": {
+          "api_token": "API token"
+        },
+        "data_description": {
+          "api_token": "The token is shown once when it is created."
         }
       }
     },
@@ -76,8 +96,8 @@
       "reauth_successful": "The token was updated.",
       "no_external_https": "Home Assistant needs an external HTTPS address (Nabu Casa or your own domain): Tracker.ru does not deliver webhooks to local or http addresses.",
       "cloud_not_connected": "Home Assistant Cloud is not connected. Connect it and try again.",
-      "reconfigure_successful": "The secret was updated.",
-      "reconfigure_unsupported": "Only the webhook entry can be reconfigured."
+      "reconfigure_successful": "The settings were updated.",
+      "wrong_account": "This token belongs to a different Tracker.ru account. Add another account as a separate entry."
     }
   },
   "options": {
