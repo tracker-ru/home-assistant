@@ -17,12 +17,15 @@ uv venv -p /opt/homebrew/bin/python3.14 "$L/venv"
 VIRTUAL_ENV="$L/venv" uv pip install homeassistant==2026.10.4
 ln -sfn "$REPO/custom_components/tracker_ru" "$L/config/custom_components/tracker_ru"
 
-"$L/venv/bin/hass" -c "$L/config"
+# hass без супервизора на «Перезапустить» просто выходит с кодом 100 — цикл поднимает его снова.
+while :; do "$L/venv/bin/hass" -c "$L/config"; [ $? -eq 100 ] || break; done
 ```
 
-Первый старт занимает несколько минут. HA готов, когда `curl -s -o /dev/null -w '%{http_code}' http://localhost:8123/` отвечает `302`. В `$L/config/home-assistant.log` должна быть строка `We found a custom integration tracker_ru`.
+Первый старт занимает несколько минут: HA ставит зависимости. HA готов, когда `curl -s -o /dev/null -w '%{http_code}' http://localhost:8123/` отвечает `302` (до onboarding) или `200` (после). В `$L/config/home-assistant.log` должна быть строка `We found a custom integration tracker_ru`. Не отправляйте запросы onboarding, пока HA ставит зависимости: обработчик повиснет.
 
-Интеграция подключена симлинком: правки в репо видны после перезапуска HA (Ctrl+C и снова `hass -c "$L/config"`).
+На macOS после первого старта отключите интеграцию Bluetooth (из `default_config`). Иначе HA падает при остановке и перезапуске с `NSException` в CoreBluetooth. Сделать это можно в UI («Устройства и службы» → Bluetooth → «Отключить») или при остановленном HA в `$L/config/.storage/core.config_entries`: у записи `bluetooth` поставить `"disabled_by": "user"`.
+
+Интеграция подключена симлинком: правки в репо видны после перезапуска HA.
 
 ## Проверить без входа в UI
 
