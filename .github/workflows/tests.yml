@@ -1,0 +1,41 @@
+# До публикации (#1721) — только ручной запуск: репо приватный, минуты Actions платные.
+name: Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements_test.txt
+      - run: ruff check .
+      - run: ruff format --check .
+
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Минимальная версия HA из hacs.json.
+          - homeassistant: "2026.3.1"
+            package: pytest-homeassistant-custom-component==0.13.317
+          # Последняя версия HA, которую поддерживает плагин.
+          - homeassistant: latest
+            package: pytest-homeassistant-custom-component
+    name: pytest (HA ${{ matrix.homeassistant }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install "${{ matrix.package }}"
+      - run: pytest --cov=custom_components/tracker_ru --cov-report=term-missing
