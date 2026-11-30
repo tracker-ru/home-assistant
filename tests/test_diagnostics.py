@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
@@ -13,6 +14,8 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 )
 
 from homeassistant.core import HomeAssistant
+
+from custom_components.tracker_ru.diagnostics import _host_only
 
 from .conftest import (
     API_TOKEN,
@@ -37,7 +40,12 @@ SECRETS = (
     LEAKED_HB_TOKEN,
     "admin",  # basic_auth_user
     "X-Key",  # имя кастомного заголовка
+    # Части адреса монитора, кроме scheme+host.
+    "user:pass",
+    "url-secret",
+    "/private/path",
 )
+MONITOR_URL = "https://user:pass@site1.example/private/path?token=url-secret#frag"
 
 
 def _assert_no_secrets(diagnostics: dict) -> str:
@@ -73,7 +81,7 @@ async def test_api_diagnostics(
     """API: PAT, token/ping_url heartbeat и креды URL скрыты."""
     mock_api(
         aioclient_mock,
-        urls=[url_resource(1)],
+        urls=[url_resource(1, url=MONITOR_URL)],
         heartbeats=[
             heartbeat_resource(
                 7,
@@ -87,6 +95,7 @@ async def test_api_diagnostics(
     _assert_no_secrets(result)
     assert result["entry"]["data"]["api_token"] == "**REDACTED**"
     assert result["api"]["urls"][0]["url"] == "https://site1.example"
+    assert result["api"]["urls"][0]["display_name"] is None
     assert result["api"]["urls"][0]["basic_auth_user"] == "**REDACTED**"
     assert result["api"]["heartbeats"][0]["token"] == "**REDACTED**"
     assert result["api"]["last_update_success"] is True
@@ -104,3 +113,19 @@ async def test_webhook_diagnostics(
     assert result["entry"]["data"]["webhook_id"] == "**REDACTED**"
     assert result["entry"]["data"]["webhook_secret"] == "**REDACTED**"
     assert result["webhook"] == {"cloudhook": False, "last_received": None}
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (MONITOR_URL, "https://site1.example"),
+        ("http://site.example:8080/a?b=c", "http://site.example"),
+        ("db.example", "db.example"),  # TCP-монитор: голый хост
+        ("10.0.0.1", "10.0.0.1"),
+        ("http://[::1", None),  # невалидный адрес
+        (None, None),
+    ],
+)
+def test_host_only(value: object, expected: str | None) -> None:
+    """В адресе остаются только scheme+host."""
+    assert _host_only(value) == expected

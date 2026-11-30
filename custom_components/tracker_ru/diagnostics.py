@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from yarl import URL
+
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -33,6 +35,29 @@ TO_REDACT = {
 }
 
 
+def _host_only(value: Any) -> str | None:
+    """Адрес монитора без логина, пути, query и fragment: `https://host`.
+
+    Диагностику выкладывают в публичные issue, а в URL бывают креды, токены
+    в query и приватные пути. У TCP-монитора в `url` голый хост — он и остаётся.
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        url = URL(value)
+        if url.absolute:
+            return str(URL.build(scheme=url.scheme, host=url.host or ""))
+        return URL("//" + value).host
+    except ValueError:
+        return None
+
+
+def _url_monitor(monitor: dict[str, Any]) -> dict[str, Any]:
+    return async_redact_data(monitor, TO_REDACT) | {
+        "url": _host_only(monitor.get("url"))
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
@@ -51,7 +76,7 @@ async def async_get_config_entry_diagnostics(
         result["api"] = {
             "last_update_success": coordinator.last_update_success,
             "last_exception": repr(coordinator.last_exception),
-            "urls": async_redact_data(list(coordinator.data.urls.values()), TO_REDACT),
+            "urls": [_url_monitor(url) for url in coordinator.data.urls.values()],
             "heartbeats": async_redact_data(
                 list(coordinator.data.heartbeats.values()), TO_REDACT
             ),
