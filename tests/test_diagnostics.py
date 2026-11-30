@@ -63,12 +63,14 @@ async def test_heartbeat_diagnostics(
     aioclient_mock: AiohttpClientMocker,
     heartbeat_entry: MockConfigEntry,
 ) -> None:
-    """Heartbeat: ping_token скрыт, состояние пингера есть."""
+    """Heartbeat: ping_token и имя записи (в нём начало токена) скрыты."""
     aioclient_mock.post(PING_URL, status=200)
     await setup_entry(hass, heartbeat_entry)
     result = await get_diagnostics_for_config_entry(hass, hass_client, heartbeat_entry)
-    _assert_no_secrets(result)
+    dump = _assert_no_secrets(result)
     assert result["entry"]["data"]["ping_token"] == "**REDACTED**"
+    assert result["entry"]["title"] == "**REDACTED**"
+    assert heartbeat_entry.title not in dump
     assert result["heartbeat"]["reachable"] is True
     assert result["heartbeat"]["last_result"] == "ok"
 

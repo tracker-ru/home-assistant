@@ -6,7 +6,7 @@ from typing import Any
 
 from yarl import URL
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
@@ -68,6 +68,8 @@ async def async_get_config_entry_diagnostics(
     result: dict[str, Any] = {"entry": async_redact_data(entry.as_dict(), TO_REDACT)}
     kind = entry.data[CONF_KIND]
     if kind == KIND_HEARTBEAT:
+        # В авто-имени «Heartbeat xxxx…» — начало ping-токена.
+        result["entry"]["title"] = REDACTED
         pinger = entry.runtime_data
         result["heartbeat"] = {
             "reachable": pinger.reachable,
