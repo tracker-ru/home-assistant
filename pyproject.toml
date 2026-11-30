@@ -1,0 +1,61 @@
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+  "A",
+  "ASYNC",
+  "B",
+  "BLE",
+  "C4",
+  "D",
+  "E",
+  "F",
+  "G",
+  "I",
+  "LOG",
+  "N",
+  "PIE",
+  "PL",
+  "PT",
+  "RET",
+  "RUF",
+  "S",
+  "SIM",
+  "TRY",
+  "UP",
+  "W",
+]
+ignore = [
+  "D202",    # пустая строка после docstring — стиль HA
+  "D203",    # конфликтует с D211
+  "D213",    # конфликтует с D212
+  "PLR2004", # магические числа — HTTP-коды читаются лучше констант
+  "PLR0913", # сигнатуры колбэков HA
+  "RUF001",  # кириллица в строках
+  "RUF002",  # кириллица в docstring
+  "RUF003",  # кириллица в комментариях
+  "TRY003",  # текст в исключениях
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "PLR0915", "D103"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["custom_components.tracker_ru"]
+force-sort-within-sections = true
+combine-as-imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["custom_components.tracker_ru"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90
