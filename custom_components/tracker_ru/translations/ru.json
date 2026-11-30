@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tracker.ru",
+        "menu_options": {
+          "heartbeat": "Heartbeat (Ping URL) — любой тариф"
+        }
+      },
+      "heartbeat": {
+        "title": "Heartbeat",
+        "description": "Home Assistant будет пинговать heartbeat-монитор. Если пинги прекратятся, Tracker.ru сообщит, что Home Assistant недоступен.",
+        "data": {
+          "ping_url": "Ping URL или токен",
+          "interval": "Интервал пинга",
+          "message": "Шаблон сообщения"
+        },
+        "data_description": {
+          "ping_url": "Скопируйте со страницы монитора в кабинете Tracker.ru.",
+          "interval": "Не больше периода монитора в кабинете, оптимально — половина периода. От 30 до 86400 секунд.",
+          "message": "Необязательно. До 64 символов, символы < > & \" ' удаляются. Можно использовать шаблон с состояниями сенсоров."
+        }
+      }
+    },
+    "error": {
+      "invalid_ping_url": "Вставьте Ping URL со страницы монитора или его токен из 32 символов.",
+      "monitor_not_found": "Монитор не найден или выключен. Проверьте ссылку в кабинете Tracker.ru.",
+      "needs_secret": "Монитор требует секрет. Эта версия интеграции его не поддерживает.",
+      "rate_limited": "Слишком много пингов. Попробуйте через минуту.",
+      "cannot_connect": "Tracker.ru недоступен, попробуйте позже."
+    },
+    "abort": {
+      "already_configured": "Этот монитор уже добавлен."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heartbeat",
+        "data": {
+          "interval": "Интервал пинга",
+          "message": "Шаблон сообщения"
+        },
+        "data_description": {
+          "interval": "Не больше периода монитора в кабинете, оптимально — половина периода. От 30 до 86400 секунд.",
+          "message": "Необязательно. До 64 символов, символы < > & \" ' удаляются."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ping_ok": {
+        "name": "Пинг доходит"
+      }
+    },
+    "sensor": {
+      "last_ping": {
+        "name": "Последний пинг"
+      }
+    }
+  },
+  "issues": {
+    "monitor_not_found": {
+      "title": "Tracker.ru: heartbeat-монитор не найден",
+      "description": "Tracker.ru не принимает пинги от «{title}»: монитор удалён, выключен или ссылка перевыпущена. Пинги продолжаются, предупреждение исчезнет после первого принятого пинга. Если ссылка сменилась, удалите эту запись и добавьте заново с новым Ping URL."
+    },
+    "needs_secret": {
+      "title": "Tracker.ru: монитор требует секрет",
+      "description": "Монитор «{title}» требует секретный заголовок. Эта версия интеграции его не поддерживает."
+    }
+  },
+  "services": {
+    "ping": {
+      "name": "Пинг",
+      "description": "Внеплановый пинг heartbeat-монитора, например когда появился свет.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heartbeat",
+          "description": "Heartbeat-запись, которую пинговать."
+        },
+        "message": {
+          "name": "Сообщение",
+          "description": "До 64 символов. Если не указано, берётся шаблон сообщения из настроек."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_heartbeat_entry": {
+      "message": "Выберите heartbeat-запись Tracker.ru."
+    },
+    "ping_in_progress": {
+      "message": "Пинг уже выполняется. Повторите через несколько секунд."
+    },
+    "ping_not_found": {
+      "message": "Монитор не найден или выключен. Проверьте ссылку в кабинете Tracker.ru."
+    },
+    "ping_unauthorized": {
+      "message": "Монитор требует секрет. Эта версия интеграции его не поддерживает."
+    },
+    "ping_rate_limited": {
+      "message": "Tracker.ru ограничил частоту пингов. Попробуйте через минуту."
+    },
+    "ping_unavailable": {
+      "message": "Tracker.ru недоступен, попробуйте позже."
+    },
+    "ping_failed": {
+      "message": "Tracker.ru отклонил пинг."
+    }
+  }
+}

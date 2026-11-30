@@ -1,0 +1,12 @@
+ping:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: tracker_ru
+    message:
+      required: false
+      example: "Свет появился"
+      selector:
+        text:

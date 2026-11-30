@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tracker.ru",
+        "menu_options": {
+          "heartbeat": "Heartbeat (Ping URL) — any plan"
+        }
+      },
+      "heartbeat": {
+        "title": "Heartbeat",
+        "description": "Home Assistant will ping the heartbeat monitor. If the pings stop, Tracker.ru will alert you that Home Assistant is down.",
+        "data": {
+          "ping_url": "Ping URL or token",
+          "interval": "Ping interval",
+          "message": "Message template"
+        },
+        "data_description": {
+          "ping_url": "Copy it from the monitor page in your Tracker.ru account.",
+          "interval": "No longer than the monitor period in your account; half of the period is optimal. From 30 to 86400 seconds.",
+          "message": "Optional. Up to 64 characters, the characters < > & \" ' are removed. You can use a template with sensor states."
+        }
+      }
+    },
+    "error": {
+      "invalid_ping_url": "Paste the Ping URL from the monitor page or its 32-character token.",
+      "monitor_not_found": "Monitor not found or disabled. Check the link in your Tracker.ru account.",
+      "needs_secret": "The monitor requires a secret. This version of the integration does not support it.",
+      "rate_limited": "Too many pings. Try again in a minute.",
+      "cannot_connect": "Tracker.ru is unavailable. Try again later."
+    },
+    "abort": {
+      "already_configured": "This monitor is already added."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heartbeat",
+        "data": {
+          "interval": "Ping interval",
+          "message": "Message template"
+        },
+        "data_description": {
+          "interval": "No longer than the monitor period in your account; half of the period is optimal. From 30 to 86400 seconds.",
+          "message": "Optional. Up to 64 characters, the characters < > & \" ' are removed."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ping_ok": {
+        "name": "Ping delivered"
+      }
+    },
+    "sensor": {
+      "last_ping": {
+        "name": "Last ping"
+      }
+    }
+  },
+  "issues": {
+    "monitor_not_found": {
+      "title": "Tracker.ru: heartbeat monitor not found",
+      "description": "Tracker.ru does not accept pings from \"{title}\": the monitor was deleted, disabled, or its link was regenerated. Pings continue; the issue disappears after the first accepted ping. If the link changed, remove this entry and add it again with the new Ping URL."
+    },
+    "needs_secret": {
+      "title": "Tracker.ru: monitor requires a secret",
+      "description": "The monitor \"{title}\" requires a secret header. This version of the integration does not support it."
+    }
+  },
+  "services": {
+    "ping": {
+      "name": "Ping",
+      "description": "Sends an unscheduled ping to the heartbeat monitor, for example when power comes back.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heartbeat",
+          "description": "The heartbeat entry to ping."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Up to 64 characters. If omitted, the message template from the settings is used."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_heartbeat_entry": {
+      "message": "Choose a Tracker.ru heartbeat entry."
+    },
+    "ping_in_progress": {
+      "message": "A ping is already in progress. Try again in a few seconds."
+    },
+    "ping_not_found": {
+      "message": "Monitor not found or disabled. Check the link in your Tracker.ru account."
+    },
+    "ping_unauthorized": {
+      "message": "The monitor requires a secret. This version of the integration does not support it."
+    },
+    "ping_rate_limited": {
+      "message": "Tracker.ru limited the ping rate. Try again in a minute."
+    },
+    "ping_unavailable": {
+      "message": "Tracker.ru is unavailable. Try again later."
+    },
+    "ping_failed": {
+      "message": "Tracker.ru rejected the ping."
+    }
+  }
+}

@@ -3,3 +3,26 @@
 from typing import Final
 
 DOMAIN: Final = "tracker_ru"
+
+HEARTBEAT_BASE_URL: Final = "https://hb.tracker.ru"
+
+CONF_KIND: Final = "kind"
+KIND_HEARTBEAT: Final = "heartbeat"
+
+CONF_PING_TOKEN: Final = "ping_token"
+CONF_PING_URL: Final = "ping_url"
+CONF_INTERVAL: Final = "interval"
+CONF_MESSAGE: Final = "message"
+
+DEFAULT_PING_INTERVAL: Final = 60
+MIN_PING_INTERVAL: Final = 30
+MAX_PING_INTERVAL: Final = 86400
+
+# Таймаут HTTP всегда меньше минимального интервала пинга.
+PING_TIMEOUT: Final = 10
+PING_RETRY_DELAY: Final = 10
+MESSAGE_MAX_LENGTH: Final = 64
+
+SERVICE_PING: Final = "ping"
+ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+ATTR_MESSAGE: Final = "message"

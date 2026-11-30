@@ -1,0 +1,7 @@
+{
+  "services": {
+    "ping": {
+      "service": "mdi:heart-pulse"
+    }
+  }
+}
