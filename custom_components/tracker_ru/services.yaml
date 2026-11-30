@@ -1,0 +1,28 @@
+ping:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: tracker_ru
+    message:
+      required: false
+      example: "Свет появился"
+      selector:
+        text:
+
+pause_monitor:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: tracker_ru
+
+resume_monitor:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: tracker_ru

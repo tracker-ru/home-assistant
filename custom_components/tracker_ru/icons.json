@@ -1,0 +1,13 @@
+{
+  "services": {
+    "ping": {
+      "service": "mdi:heart-pulse"
+    },
+    "pause_monitor": {
+      "service": "mdi:pause-circle"
+    },
+    "resume_monitor": {
+      "service": "mdi:play-circle"
+    }
+  }
+}

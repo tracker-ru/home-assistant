@@ -1,0 +1,288 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tracker.ru",
+        "menu_options": {
+          "heartbeat": "Heartbeat (Ping URL) — любой тариф",
+          "api": "Статусы мониторов (API) — тариф Pro",
+          "webhook": "Вебхук — тариф Basic и выше"
+        }
+      },
+      "heartbeat": {
+        "title": "Heartbeat",
+        "description": "Home Assistant будет пинговать heartbeat-монитор. Если пинги прекратятся, Tracker.ru сообщит, что Home Assistant недоступен.",
+        "data": {
+          "ping_url": "Ping URL или токен",
+          "interval": "Интервал пинга",
+          "message": "Шаблон сообщения"
+        },
+        "data_description": {
+          "ping_url": "Скопируйте со страницы монитора в кабинете Tracker.ru.",
+          "interval": "Не больше периода монитора в кабинете, оптимально — половина периода. От 30 до 86400 секунд.",
+          "message": "Необязательно. До 64 символов, символы < > & \" ' удаляются. Можно использовать шаблон с состояниями сенсоров."
+        }
+      },
+      "api": {
+        "title": "Статусы мониторов (API)",
+        "description": "Создайте в кабинете Tracker.ru токен с правами urls:read и heartbeats:read. Добавьте urls:write, если хотите ставить URL-мониторы на паузу из Home Assistant. Один аккаунт — одна запись: токен меняйте через повторную авторизацию, а не новой записью.",
+        "data": {
+          "api_token": "API-токен"
+        },
+        "data_description": {
+          "api_token": "Токен показывается один раз при создании."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Tracker.ru: новый API-токен",
+        "description": "API-токен отозван или неверен. Вставьте новый токен с правами urls:read и heartbeats:read.",
+        "data": {
+          "api_token": "API-токен"
+        }
+      },
+      "webhook": {
+        "title": "Вебхук Tracker.ru",
+        "description": "Адрес вебхука для Home Assistant:\n\n{webhook_url}\n\n1. В кабинете Tracker.ru откройте «Каналы» и создайте вебхук с этим адресом и всеми событиями.\n2. Скопируйте секрет из открывшегося окна и вставьте ниже.\n3. Нажмите «Тест» в кабинете — обновится сенсор «Вебхук получен».\n\nПри неверном секрете Tracker.ru повторяет каждое событие и выжигает лимит доставок (30 попыток в час), поэтому сразу проверьте кнопкой «Тест».",
+        "data": {
+          "webhook_secret": "Секрет вебхука"
+        },
+        "data_description": {
+          "webhook_secret": "64 символа, показывается один раз при создании вебхука или перевыпуске секрета."
+        }
+      },
+      "reconfigure_webhook": {
+        "title": "Секрет вебхука Tracker.ru",
+        "description": "Адрес вебхука: {webhook_url}\n\nВставьте новый секрет после перевыпуска в кабинете Tracker.ru и нажмите там «Тест».",
+        "data": {
+          "webhook_secret": "Секрет вебхука"
+        }
+      },
+      "reconfigure_heartbeat": {
+        "title": "Heartbeat: новый Ping URL",
+        "description": "Вставьте Ping URL после перевыпуска в кабинете Tracker.ru или Ping URL другого монитора. Перед сохранением Home Assistant отправит тестовый пинг.",
+        "data": {
+          "ping_url": "Ping URL или токен"
+        },
+        "data_description": {
+          "ping_url": "Скопируйте со страницы монитора в кабинете Tracker.ru."
+        }
+      },
+      "reconfigure_api": {
+        "title": "Tracker.ru: замена API-токена",
+        "description": "Вставьте новый токен того же аккаунта Tracker.ru с правами urls:read и heartbeats:read (для паузы мониторов добавьте urls:write). Устройства и сущности останутся прежними. После замены отзовите старый токен в кабинете.",
+        "data": {
+          "api_token": "API-токен"
+        },
+        "data_description": {
+          "api_token": "Токен показывается один раз при создании."
+        }
+      }
+    },
+    "error": {
+      "invalid_ping_url": "Вставьте Ping URL со страницы монитора или его токен из 32 символов.",
+      "monitor_not_found": "Монитор не найден или выключен. Проверьте ссылку в кабинете Tracker.ru.",
+      "needs_secret": "Монитор требует секрет. Эта версия интеграции его не поддерживает.",
+      "rate_limited": "Слишком много запросов к Tracker.ru. Попробуйте через минуту.",
+      "cannot_connect": "Tracker.ru недоступен, попробуйте позже.",
+      "invalid_token": "Это не похоже на API-токен Tracker.ru.",
+      "invalid_auth": "Токен неверен или отозван.",
+      "requires_pro": "API доступно на тарифе Pro.",
+      "missing_ability": "У токена нет прав: нужны urls:read и heartbeats:read.",
+      "forbidden": "Tracker.ru запретил доступ с этим токеном.",
+      "invalid_secret": "Секрет — 64 символа (0–9, a–f)."
+    },
+    "abort": {
+      "already_configured": "Этот монитор уже добавлен.",
+      "reauth_successful": "Токен обновлён.",
+      "no_external_https": "Нужен внешний HTTPS-адрес Home Assistant (Nabu Casa или свой домен): Tracker.ru не доставляет вебхуки на локальные и http-адреса.",
+      "cloud_not_connected": "Home Assistant Cloud не подключён. Подключите и повторите.",
+      "reconfigure_successful": "Настройки обновлены."
+    }
+  },
+  "options": {
+    "step": {
+      "heartbeat": {
+        "title": "Heartbeat",
+        "data": {
+          "interval": "Интервал пинга",
+          "message": "Шаблон сообщения"
+        },
+        "data_description": {
+          "interval": "Не больше периода монитора в кабинете, оптимально — половина периода. От 30 до 86400 секунд.",
+          "message": "Необязательно. До 64 символов, символы < > & \" ' удаляются."
+        }
+      },
+      "api": {
+        "title": "Статусы мониторов (API)",
+        "data": {
+          "scan_interval": "Интервал опроса"
+        },
+        "data_description": {
+          "scan_interval": "От 30 до 3600 секунд. Каждый опрос — 2 запроса к API."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ping_ok": {
+        "name": "Пинг доходит"
+      },
+      "availability": {
+        "name": "Доступность",
+        "state_attributes": {
+          "error": {
+            "name": "Ошибка"
+          }
+        }
+      },
+      "heartbeat_status": {
+        "name": "Статус"
+      }
+    },
+    "sensor": {
+      "last_ping": {
+        "name": "Последний пинг"
+      },
+      "http_status": {
+        "name": "Код ответа"
+      },
+      "response_time": {
+        "name": "Время ответа"
+      },
+      "uptime": {
+        "name": "Uptime 7 д"
+      },
+      "ssl_expiry": {
+        "name": "SSL истекает"
+      },
+      "last_ping_at": {
+        "name": "Последний пинг"
+      },
+      "next_expected_at": {
+        "name": "Следующий пинг ожидается"
+      },
+      "webhook_received": {
+        "name": "Вебхук получен"
+      }
+    },
+    "event": {
+      "events": {
+        "name": "События"
+      }
+    }
+  },
+  "issues": {
+    "monitor_not_found": {
+      "title": "Tracker.ru: heartbeat-монитор не найден",
+      "description": "Tracker.ru не принимает пинги от «{title}»: монитор удалён, выключен или ссылка перевыпущена. Пинги продолжаются, предупреждение исчезнет после первого принятого пинга. Если ссылка сменилась, вставьте новый Ping URL через «Перенастроить» у этой записи."
+    },
+    "needs_secret": {
+      "title": "Tracker.ru: монитор требует секрет",
+      "description": "Монитор «{title}» требует секретный заголовок. Эта версия интеграции его не поддерживает."
+    },
+    "requires_pro": {
+      "title": "Tracker.ru: API требует тариф Pro",
+      "description": "Tracker.ru больше не даёт доступ к API для «{title}»: аккаунт не на тарифе Pro. Сенсоры мониторов недоступны, heartbeat-записи продолжают пинговать. Предупреждение исчезнет после первого успешного опроса."
+    },
+    "bad_signature": {
+      "title": "Tracker.ru: подпись вебхука не сходится",
+      "description": "«{title}» получил вебхук с неверной подписью: секрет в Home Assistant не совпадает с секретом в кабинете Tracker.ru. Обновите его через «Перенастроить» и нажмите «Тест» в кабинете. До этого Tracker.ru повторяет каждое событие и выжигает лимит доставок."
+    }
+  },
+  "services": {
+    "ping": {
+      "name": "Пинг",
+      "description": "Внеплановый пинг heartbeat-монитора, например когда появился свет.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heartbeat",
+          "description": "Heartbeat-запись, которую пинговать."
+        },
+        "message": {
+          "name": "Сообщение",
+          "description": "До 64 символов. Если не указано, берётся шаблон сообщения из настроек."
+        }
+      }
+    },
+    "pause_monitor": {
+      "name": "Поставить монитор на паузу",
+      "description": "Ставит URL-монитор Tracker.ru на паузу. Нужно право токена urls:write. Heartbeat-мониторы ставятся на паузу в кабинете Tracker.ru.",
+      "fields": {
+        "device_id": {
+          "name": "Монитор",
+          "description": "Устройство URL-монитора."
+        }
+      }
+    },
+    "resume_monitor": {
+      "name": "Возобновить монитор",
+      "description": "Возобновляет URL-монитор Tracker.ru после паузы. Нужно право токена urls:write.",
+      "fields": {
+        "device_id": {
+          "name": "Монитор",
+          "description": "Устройство URL-монитора."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_heartbeat_entry": {
+      "message": "Выберите heartbeat-запись Tracker.ru."
+    },
+    "ping_in_progress": {
+      "message": "Пинг уже выполняется. Повторите через несколько секунд."
+    },
+    "ping_not_found": {
+      "message": "Монитор не найден или выключен. Проверьте ссылку в кабинете Tracker.ru."
+    },
+    "ping_unauthorized": {
+      "message": "Монитор требует секрет. Эта версия интеграции его не поддерживает."
+    },
+    "ping_rate_limited": {
+      "message": "Tracker.ru ограничил частоту пингов. Попробуйте через минуту."
+    },
+    "ping_unavailable": {
+      "message": "Tracker.ru недоступен, попробуйте позже."
+    },
+    "ping_failed": {
+      "message": "Tracker.ru отклонил пинг."
+    },
+    "invalid_auth": {
+      "message": "API-токен Tracker.ru неверен или отозван."
+    },
+    "requires_pro": {
+      "message": "API Tracker.ru доступно на тарифе Pro."
+    },
+    "missing_ability": {
+      "message": "У токена нет прав: нужны urls:read и heartbeats:read."
+    },
+    "forbidden": {
+      "message": "Tracker.ru запретил доступ с этим токеном."
+    },
+    "rate_limited": {
+      "message": "Превышен лимит запросов к API Tracker.ru."
+    },
+    "api_error": {
+      "message": "Ошибка API Tracker.ru: {error}"
+    },
+    "missing_urls_write": {
+      "message": "Добавьте токену право urls:write, чтобы ставить мониторы на паузу из Home Assistant."
+    },
+    "no_monitor_permission": {
+      "message": "Нет прав на изменение этого монитора."
+    },
+    "plan_limit": {
+      "message": "Достигнут лимит тарифа: {message}"
+    },
+    "not_monitor_device": {
+      "message": "Выберите устройство-монитор Tracker.ru."
+    },
+    "heartbeat_pause_unsupported": {
+      "message": "Пауза heartbeat-мониторов — в кабинете Tracker.ru."
+    },
+    "api_entry_not_loaded": {
+      "message": "API-запись Tracker.ru для этого монитора не загружена."
+    }
+  }
+}
