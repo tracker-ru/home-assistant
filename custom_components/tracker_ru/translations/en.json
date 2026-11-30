@@ -96,8 +96,7 @@
       "reauth_successful": "The token was updated.",
       "no_external_https": "Home Assistant needs an external HTTPS address (Nabu Casa or your own domain): Tracker.ru does not deliver webhooks to local or http addresses.",
       "cloud_not_connected": "Home Assistant Cloud is not connected. Connect it and try again.",
-      "reconfigure_successful": "The settings were updated.",
-      "wrong_account": "This token belongs to a different Tracker.ru account. Add another account as a separate entry."
+      "reconfigure_successful": "The settings were updated."
     }
   },
   "options": {

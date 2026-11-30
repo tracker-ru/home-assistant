@@ -18,7 +18,6 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -61,7 +60,6 @@ from .const import (
     MIN_PING_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
-from .entity import MONITOR_HEARTBEAT, MONITOR_URL, parse_monitor_identifier
 from .heartbeat import (
     PingResult,
     async_send_ping,
@@ -149,33 +147,6 @@ async def _async_check_api_token(
     else:
         return token_id, {}
     return token_id, {"base": error}
-
-
-async def _async_token_monitors(
-    hass: HomeAssistant, token: str
-) -> set[tuple[str, int]]:
-    """Мониторы, которые видит токен: (тип, id)."""
-    client = TrackerApiClient(
-        async_get_clientsession(hass), token, await async_user_agent(hass)
-    )
-    urls = await client.async_list("urls")
-    heartbeats = await client.async_list("heartbeats")
-    return {(MONITOR_URL, int(item["id"])) for item in urls} | {
-        (MONITOR_HEARTBEAT, int(item["id"])) for item in heartbeats
-    }
-
-
-def _entry_monitors(hass: HomeAssistant, entry: ConfigEntry) -> set[tuple[str, int]]:
-    """Мониторы API-entry по её устройствам: работает и у незагруженной entry."""
-    monitors: set[tuple[str, int]] = set()
-    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
-        for domain, identifier in device.identifiers:
-            if (
-                domain == DOMAIN
-                and (parsed := parse_monitor_identifier(identifier)) is not None
-            ):
-                monitors.add((parsed[1], parsed[2]))
-    return monitors
 
 
 def _heartbeat_options_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -420,7 +391,7 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure_api(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Заменить токен API-entry: ротация в том же аккаунте."""
+        """Заменить токен API-entry: плановая ротация."""
         errors: dict[str, str] = {}
         if user_input is not None:
             token = user_input[CONF_API_TOKEN].strip()
@@ -445,24 +416,16 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_replace_api_token(
         self, entry: ConfigEntry, token: str
     ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
-        """Заменить токен API-entry: проверка прав, дублей и аккаунта.
+        """Заменить токен API-entry: общий путь reauth и reconfigure.
 
-        unique_id не меняется: от него зависят id устройств и сущностей.
+        Принимается любой рабочий токен, аккаунт не сверяется. unique_id
+        не меняется: от него зависят id устройств и сущностей.
         """
         token_id, errors = await _async_check_api_token(self.hass, token)
         if errors or token_id is None:
             return None, errors
         if self._api_token_in_use(token_id, exclude=entry.entry_id):
             return self.async_abort(reason="already_configured"), {}
-        try:
-            monitors = await _async_token_monitors(self.hass, token)
-        except TrackerApiError:
-            return None, {"base": "cannot_connect"}
-        known = _entry_monitors(self.hass, entry)
-        # Публичный API не отдаёт аккаунт. Id мониторов глобальные: если и там,
-        # и там мониторы есть, но ни один не совпал — это другой аккаунт.
-        if known and monitors and not known & monitors:
-            return self.async_abort(reason="wrong_account"), {}
         return (
             self.async_update_reload_and_abort(
                 entry, data_updates={CONF_API_TOKEN: token}

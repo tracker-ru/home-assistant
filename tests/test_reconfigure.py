@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -15,7 +14,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.tracker_ru.api import TrackerConnectionError
 from custom_components.tracker_ru.const import (
     CONF_API_TOKEN,
     CONF_KIND,
@@ -149,60 +147,54 @@ async def _api_reconfigure(hass: HomeAssistant, entry: MockConfigEntry) -> str:
     return result["flow_id"]
 
 
-@pytest.mark.parametrize(
-    ("urls", "heartbeats"),
-    [
-        # Тот же аккаунт: те же мониторы.
-        ([url_resource(1)], [heartbeat_resource(7)]),
-        # Пересечение хотя бы по одному монитору.
-        ([url_resource(1), url_resource(2)], []),
-        # У нового токена мониторов нет — сверять не по чему.
-        ([], []),
-    ],
-)
 async def test_api_reconfigure_rotates_token(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
     api_entry: MockConfigEntry,
-    urls: list,
-    heartbeats: list,
 ) -> None:
-    """Ротация токена того же аккаунта: data меняется, unique_id и устройства — нет."""
+    """Ротация токена: data меняется, unique_id и устройства — нет."""
     mock_api(aioclient_mock)
     await setup_entry(hass, api_entry)
     device = find_device(hass, "42_url_1")
     flow_id = await _api_reconfigure(hass, api_entry)
 
-    aioclient_mock.clear_requests()
-    mock_api(aioclient_mock, urls=urls, heartbeats=heartbeats)
     result = await _configure(hass, flow_id, {CONF_API_TOKEN: f" {NEW_API_TOKEN} "})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     assert api_entry.data == {CONF_KIND: KIND_API, CONF_API_TOKEN: NEW_API_TOKEN}
     assert api_entry.unique_id == "42"
     assert api_entry.state is ConfigEntryState.LOADED
-    if urls:
-        assert find_device(hass, "42_url_1").id == device.id
+    assert find_device(hass, "42_url_1").id == device.id
 
 
-async def test_api_reconfigure_wrong_account(
+@pytest.mark.parametrize("source", ["reconfigure", "reauth"])
+async def test_api_token_of_other_account_accepted(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
     api_entry: MockConfigEntry,
+    source: str,
 ) -> None:
-    """Мониторы нового токена не пересекаются с текущими → другой аккаунт, abort."""
+    """Токен другого аккаунта принимается: аккаунт не сверяется, unique_id прежний."""
     mock_api(aioclient_mock)
     await setup_entry(hass, api_entry)
-    flow_id = await _api_reconfigure(hass, api_entry)
+    if source == "reauth":
+        result = await api_entry.start_reauth_flow(hass)
+        reason = "reauth_successful"
+    else:
+        result = await api_entry.start_reconfigure_flow(hass)
+        reason = "reconfigure_successful"
 
     aioclient_mock.clear_requests()
     mock_api(
         aioclient_mock, urls=[url_resource(900)], heartbeats=[heartbeat_resource(901)]
     )
-    result = await _configure(hass, flow_id, {CONF_API_TOKEN: NEW_API_TOKEN})
+    result = await _configure(hass, result["flow_id"], {CONF_API_TOKEN: NEW_API_TOKEN})
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "wrong_account"
-    assert api_entry.data[CONF_API_TOKEN] == API_TOKEN
+    assert result["reason"] == reason
+    assert api_entry.data[CONF_API_TOKEN] == NEW_API_TOKEN
+    assert api_entry.unique_id == "42"
+    assert api_entry.state is ConfigEntryState.LOADED
+    assert find_device(hass, "42_url_900") is not None
 
 
 @pytest.mark.parametrize(
@@ -215,6 +207,7 @@ async def test_api_reconfigure_wrong_account(
             {"base": "requires_pro"},
         ),
         (NEW_API_TOKEN, {"status": 401, "json": {}}, {"base": "invalid_auth"}),
+        (NEW_API_TOKEN, {"status": 500}, {"base": "cannot_connect"}),
     ],
 )
 async def test_api_reconfigure_errors(  # noqa: PLR0917
@@ -237,23 +230,6 @@ async def test_api_reconfigure_errors(  # noqa: PLR0917
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == errors
     assert api_entry.data[CONF_API_TOKEN] == API_TOKEN
-
-
-async def test_api_reconfigure_list_error(
-    hass: HomeAssistant,
-    aioclient_mock: AiohttpClientMocker,
-    api_entry: MockConfigEntry,
-) -> None:
-    """Сбой при выгрузке мониторов для сверки аккаунта → cannot_connect."""
-    mock_api(aioclient_mock)
-    await setup_entry(hass, api_entry)
-    flow_id = await _api_reconfigure(hass, api_entry)
-    with patch(
-        "custom_components.tracker_ru.config_flow._async_token_monitors",
-        side_effect=TrackerConnectionError(None, "ClientError"),
-    ):
-        result = await _configure(hass, flow_id, {CONF_API_TOKEN: NEW_API_TOKEN})
-    assert result["errors"] == {"base": "cannot_connect"}
 
 
 async def test_api_reconfigure_token_of_other_entry(
@@ -294,19 +270,3 @@ async def test_api_flow_rotated_token_already_configured(
     result = await _configure(hass, result["flow_id"], {CONF_API_TOKEN: NEW_API_TOKEN})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
-
-
-async def test_reauth_wrong_account(
-    hass: HomeAssistant,
-    aioclient_mock: AiohttpClientMocker,
-    api_entry: MockConfigEntry,
-) -> None:
-    """Reauth тоже не принимает токен другого аккаунта."""
-    mock_api(aioclient_mock)
-    await setup_entry(hass, api_entry)
-    result = await api_entry.start_reauth_flow(hass)
-    aioclient_mock.clear_requests()
-    mock_api(aioclient_mock, urls=[url_resource(900)], heartbeats=[])
-    result = await _configure(hass, result["flow_id"], {CONF_API_TOKEN: NEW_API_TOKEN})
-    assert result["reason"] == "wrong_account"
-    assert api_entry.data[CONF_API_TOKEN] == API_TOKEN

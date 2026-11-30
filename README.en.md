@@ -152,7 +152,7 @@ After removing a webhook entry, delete the webhook in your Tracker.ru account to
 Open Settings → Devices & services → Tracker.ru, press "⋮" on the entry → "Reconfigure". The entry, its devices, entities and history stay the same.
 
 - **Heartbeat** — paste the new Ping URL or token, for example after the link was regenerated in your account. The integration sends a test ping, as when adding, and saves the link only if the ping is accepted.
-- **API** — paste the new token. This is how to rotate a token on schedule without waiting for the old one to be revoked: create a new token in your account, replace it in Home Assistant, then revoke the old one. The token is checked as when adding. A token of another Tracker.ru account is rejected: the integration compares the monitors and refuses. Add another account as a separate entry.
+- **API** — paste the new token. This is how to rotate a token on schedule without waiting for the old one to be revoked: create a new token in your account, replace it in Home Assistant, then revoke the old one. The token is checked as when adding. A token of another account is accepted too: the entry switches to that account, and the devices of the previous one are removed by the regular cleanup. Another account is better added as a separate entry.
 - **Webhook** — paste the new secret and press "Test" on the webhook in your account right away.
 
 The ping interval, message template and API polling interval are changed in "Configure", not here.
@@ -175,7 +175,6 @@ The ping interval, message template and API polling interval are changed in "Con
 | This monitor is already added. | This heartbeat monitor, or a token with this number, is already set up in Home Assistant. Change the Ping URL or token via "Reconfigure" on the existing entry. |
 | Home Assistant needs an external HTTPS address (Nabu Casa or your own domain): Tracker.ru does not deliver webhooks to local or http addresses. | Set up an external HTTPS address, see "Webhook". |
 | Home Assistant Cloud is not connected. Connect it and try again. | You have a Nabu Casa subscription, but the cloud is offline. Connect it in Settings → Home Assistant Cloud. |
-| This token belongs to a different Tracker.ru account. Add another account as a separate entry. | When replacing the token of an API entry, none of the new token's monitors matched the entry's monitors. Use a token of the same account or add a new entry. |
 
 ## Repairs
 

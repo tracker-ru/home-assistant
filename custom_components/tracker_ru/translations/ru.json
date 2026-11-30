@@ -96,8 +96,7 @@
       "reauth_successful": "Токен обновлён.",
       "no_external_https": "Нужен внешний HTTPS-адрес Home Assistant (Nabu Casa или свой домен): Tracker.ru не доставляет вебхуки на локальные и http-адреса.",
       "cloud_not_connected": "Home Assistant Cloud не подключён. Подключите и повторите.",
-      "reconfigure_successful": "Настройки обновлены.",
-      "wrong_account": "Токен от другого аккаунта Tracker.ru. Другой аккаунт добавляйте отдельной записью."
+      "reconfigure_successful": "Настройки обновлены."
     }
   },
   "options": {
