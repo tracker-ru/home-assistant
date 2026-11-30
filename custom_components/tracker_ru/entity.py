@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import API_BASE_URL, DOMAIN
 from .coordinator import TrackerCoordinator
 from .heartbeat import HeartbeatPinger
+from .webhook import WebhookReceiver
 
 MANUFACTURER: Final = "Tracker.ru"
 MONITOR_URL: Final = "url"
@@ -73,6 +74,36 @@ class HeartbeatEntity(Entity):
         """Подписаться на результаты пингов."""
         await super().async_added_to_hass()
         self.async_on_remove(self._pinger.async_add_listener(self.async_write_ha_state))
+
+
+class WebhookEntity(Entity):
+    """Сущность вебхук-entry: одно устройство на entry."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, receiver: WebhookReceiver, key: str) -> None:
+        """Привязать сущность к приёмнику."""
+        self._receiver = receiver
+        entry = receiver.entry
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model="Webhook",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Подписаться на принятые события."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._receiver.async_add_listener(self._async_event))
+
+    @callback
+    def _async_event(self, payload: dict[str, Any]) -> None:
+        self.async_write_ha_state()
 
 
 class MonitorEntity(CoordinatorEntity[TrackerCoordinator]):

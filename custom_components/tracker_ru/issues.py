@@ -14,8 +14,9 @@ MONITOR_NOT_FOUND: Final = "monitor_not_found"
 NEEDS_SECRET: Final = "needs_secret"  # noqa: S105 — ключ issue
 
 REQUIRES_PRO: Final = "requires_pro"
+BAD_SIGNATURE: Final = "bad_signature"
 
-ALL_ISSUES: Final = (MONITOR_NOT_FOUND, NEEDS_SECRET, REQUIRES_PRO)
+ALL_ISSUES: Final = (MONITOR_NOT_FOUND, NEEDS_SECRET, REQUIRES_PRO, BAD_SIGNATURE)
 
 
 def _issue_id(issue: str, entry: ConfigEntry) -> str:

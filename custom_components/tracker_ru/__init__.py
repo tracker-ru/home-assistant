@@ -11,17 +11,26 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import issues
 from .api import TrackerApiClient
-from .const import CONF_API_TOKEN, CONF_KIND, DOMAIN, KIND_API, KIND_HEARTBEAT
+from .const import (
+    CONF_API_TOKEN,
+    CONF_KIND,
+    DOMAIN,
+    KIND_API,
+    KIND_HEARTBEAT,
+    KIND_WEBHOOK,
+)
 from .coordinator import TrackerCoordinator
 from .entity import MONITOR_URL, parse_monitor_identifier
 from .heartbeat import HeartbeatPinger, async_user_agent
 from .services import async_setup_services
+from .webhook import WebhookReceiver, async_delete_cloudhook
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS: dict[str, list[Platform]] = {
     KIND_HEARTBEAT: [Platform.BINARY_SENSOR, Platform.SENSOR],
     KIND_API: [Platform.BINARY_SENSOR, Platform.SENSOR],
+    KIND_WEBHOOK: [Platform.EVENT, Platform.SENSOR],
 }
 
 
@@ -40,6 +49,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.runtime_data = pinger
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS[kind])
         pinger.async_start()
+        return True
+
+    if kind == KIND_WEBHOOK:
+        receiver = WebhookReceiver(hass, entry)
+        entry.runtime_data = receiver
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS[kind])
+        receiver.async_register()
         return True
 
     client = TrackerApiClient(
@@ -77,9 +93,9 @@ def async_remove_stale_devices(
             _, kind, monitor_id = parsed
             source = data.urls if kind == MONITOR_URL else data.heartbeats
             if monitor_id not in source:
-                registry.async_update_device(
-                    device.id, remove_config_entry_id=entry.entry_id
-                )
+                # Устройство принадлежит только этой entry (id включает её unique_id).
+                # remove_config_entry_id устарел в HA 2026.10 — удаляем устройство.
+                registry.async_remove_device(device.id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -92,3 +108,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Убрать следы удалённой entry."""
     issues.async_delete_all(hass, entry)
+    if entry.data[CONF_KIND] == KIND_WEBHOOK:
+        await async_delete_cloudhook(hass, entry)

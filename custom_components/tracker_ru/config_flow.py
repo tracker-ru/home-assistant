@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import hashlib
+import re
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components import webhook
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -37,17 +39,21 @@ from .api import (
 )
 from .const import (
     CONF_API_TOKEN,
+    CONF_CLOUDHOOK,
     CONF_INTERVAL,
     CONF_KIND,
     CONF_MESSAGE,
     CONF_PING_TOKEN,
     CONF_PING_URL,
     CONF_SCAN_INTERVAL,
+    CONF_WEBHOOK_ID,
+    CONF_WEBHOOK_SECRET,
     DEFAULT_PING_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     KIND_API,
     KIND_HEARTBEAT,
+    KIND_WEBHOOK,
     MAX_PING_INTERVAL,
     MAX_SCAN_INTERVAL,
     MIN_PING_INTERVAL,
@@ -60,6 +66,7 @@ from .heartbeat import (
     mask_token,
     parse_ping_token,
 )
+from .webhook import CloudNotConnectedError, NoExternalHttpsError, async_webhook_url
 
 _PING_ERRORS: dict[PingResult, str] = {
     PingResult.NOT_FOUND: "monitor_not_found",
@@ -67,6 +74,15 @@ _PING_ERRORS: dict[PingResult, str] = {
     PingResult.RATE_LIMITED: "rate_limited",
 }
 
+
+_WEBHOOK_SECRET_RE = re.compile(r"[0-9a-f]{64}")
+_SECRET_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_WEBHOOK_SECRET): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        )
+    }
+)
 
 _TOKEN_SCHEMA = vol.Schema(
     {
@@ -150,10 +166,26 @@ def _normalize_heartbeat_options(user_input: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _parse_secret(value: str) -> str | None:
+    """Секрет вебхука Tracker.ru — 64 hex-символа."""
+    secret = value.strip().lower()
+    return secret if _WEBHOOK_SECRET_RE.fullmatch(secret) else None
+
+
 class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     """Config flow Tracker.ru: меню режимов, у каждого режима своя entry."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Состояние шага вебхука между показами формы."""
+        self._webhook: tuple[str, str, bool] | None = None
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
+        """Опции есть у heartbeat и API; у вебхука — только reconfigure."""
+        return config_entry.data[CONF_KIND] != KIND_WEBHOOK
 
     @staticmethod
     @callback
@@ -168,7 +200,78 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Выбор режима."""
         return self.async_show_menu(
-            step_id="user", menu_options=[KIND_HEARTBEAT, KIND_API]
+            step_id="user", menu_options=[KIND_HEARTBEAT, KIND_API, KIND_WEBHOOK]
+        )
+
+    async def async_step_webhook(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Вебхук: показать адрес и принять секрет из кабинета."""
+        if self._webhook is None:
+            webhook_id = webhook.async_generate_id()
+            try:
+                url, cloudhook = await async_webhook_url(self.hass, webhook_id)
+            except NoExternalHttpsError:
+                return self.async_abort(reason="no_external_https")
+            except CloudNotConnectedError:
+                return self.async_abort(reason="cloud_not_connected")
+            self._webhook = (webhook_id, url, cloudhook)
+        webhook_id, url, cloudhook = self._webhook
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            secret = _parse_secret(user_input[CONF_WEBHOOK_SECRET])
+            if secret is None:
+                errors[CONF_WEBHOOK_SECRET] = "invalid_secret"
+            else:
+                return self.async_create_entry(
+                    title="Tracker.ru Webhook",
+                    data={
+                        CONF_KIND: KIND_WEBHOOK,
+                        CONF_WEBHOOK_ID: webhook_id,
+                        CONF_WEBHOOK_SECRET: secret,
+                        CONF_CLOUDHOOK: cloudhook,
+                    },
+                )
+        return self.async_show_form(
+            step_id="webhook",
+            data_schema=_SECRET_SCHEMA,
+            errors=errors,
+            description_placeholders={"webhook_url": url},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Вебхук: заменить секрет после перевыпуска в кабинете."""
+        entry = self._get_reconfigure_entry()
+        if entry.data[CONF_KIND] != KIND_WEBHOOK:
+            return self.async_abort(reason="reconfigure_unsupported")
+        try:
+            url, _ = await async_webhook_url(
+                self.hass,
+                entry.data[CONF_WEBHOOK_ID],
+                cloudhook=entry.data[CONF_CLOUDHOOK],
+            )
+        except NoExternalHttpsError:
+            return self.async_abort(reason="no_external_https")
+        except CloudNotConnectedError:
+            return self.async_abort(reason="cloud_not_connected")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            secret = _parse_secret(user_input[CONF_WEBHOOK_SECRET])
+            if secret is None:
+                errors[CONF_WEBHOOK_SECRET] = "invalid_secret"
+            else:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={CONF_WEBHOOK_SECRET: secret}
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_SECRET_SCHEMA,
+            errors=errors,
+            description_placeholders={"webhook_url": url},
         )
 
     async def async_step_api(

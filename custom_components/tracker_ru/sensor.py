@@ -21,9 +21,15 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_KIND, KIND_API, KIND_HEARTBEAT
+from .const import CONF_KIND, KIND_API, KIND_HEARTBEAT, KIND_WEBHOOK
 from .coordinator import TrackerCoordinator
-from .entity import MONITOR_URL, HeartbeatEntity, MonitorEntity, async_track_monitors
+from .entity import (
+    MONITOR_URL,
+    HeartbeatEntity,
+    MonitorEntity,
+    WebhookEntity,
+    async_track_monitors,
+)
 
 
 def _timestamp(value: Any) -> datetime | None:
@@ -116,6 +122,10 @@ async def async_setup_entry(
         entry.async_on_unload(
             async_track_monitors(coordinator, async_add_entities, build)
         )
+    elif kind == KIND_WEBHOOK:
+        async_add_entities(
+            [WebhookReceivedSensor(entry.runtime_data, "webhook_received")]
+        )
 
 
 class LastPingSensor(HeartbeatEntity, RestoreSensor):
@@ -136,6 +146,26 @@ class LastPingSensor(HeartbeatEntity, RestoreSensor):
     def native_value(self) -> datetime | None:
         """Время последнего принятого пинга."""
         return self._pinger.last_ping or self._restored
+
+
+class WebhookReceivedSensor(WebhookEntity, RestoreSensor):
+    """«Вебхук получен»: время последнего события с верной подписью."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _restored: datetime | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Восстановить значение после рестарта."""
+        await super().async_added_to_hass()
+        if (data := await self.async_get_last_sensor_data()) is not None and (
+            isinstance(data.native_value, datetime)
+        ):
+            self._restored = data.native_value
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Время последнего принятого события."""
+        return self._receiver.last_received or self._restored
 
 
 class MonitorSensor(MonitorEntity, SensorEntity):

@@ -5,7 +5,8 @@
         "title": "Tracker.ru",
         "menu_options": {
           "heartbeat": "Heartbeat (Ping URL) — any plan",
-          "api": "Monitor statuses (API) — Pro plan"
+          "api": "Monitor statuses (API) — Pro plan",
+          "webhook": "Webhook — Basic plan and above"
         }
       },
       "heartbeat": {
@@ -38,6 +39,23 @@
         "data": {
           "api_token": "API token"
         }
+      },
+      "webhook": {
+        "title": "Tracker.ru webhook",
+        "description": "Webhook URL for Home Assistant:\n\n{webhook_url}\n\n1. In your Tracker.ru account, open Channels and create a webhook with this URL and all events.\n2. Copy the secret from the window that opens and paste it below.\n3. Press \"Test\" in the account — the \"Webhook received\" sensor will update.\n\nIf the secret is wrong, Tracker.ru retries each event and burns the delivery limit (30 attempts per hour), so check it with \"Test\" right away.",
+        "data": {
+          "webhook_secret": "Webhook secret"
+        },
+        "data_description": {
+          "webhook_secret": "64 characters, shown once when the webhook is created or its secret is regenerated."
+        }
+      },
+      "reconfigure": {
+        "title": "Tracker.ru webhook secret",
+        "description": "Webhook URL: {webhook_url}\n\nPaste the new secret after regenerating it in your Tracker.ru account, then press \"Test\" there.",
+        "data": {
+          "webhook_secret": "Webhook secret"
+        }
       }
     },
     "error": {
@@ -50,11 +68,16 @@
       "invalid_auth": "The token is invalid or revoked.",
       "requires_pro": "The API is available on the Pro plan.",
       "missing_ability": "The token lacks permissions: urls:read and heartbeats:read are required.",
-      "forbidden": "Tracker.ru denied access with this token."
+      "forbidden": "Tracker.ru denied access with this token.",
+      "invalid_secret": "The secret must be 64 characters (0–9, a–f)."
     },
     "abort": {
       "already_configured": "This monitor is already added.",
-      "reauth_successful": "The token was updated."
+      "reauth_successful": "The token was updated.",
+      "no_external_https": "Home Assistant needs an external HTTPS address (Nabu Casa or your own domain): Tracker.ru does not deliver webhooks to local or http addresses.",
+      "cloud_not_connected": "Home Assistant Cloud is not connected. Connect it and try again.",
+      "reconfigure_successful": "The secret was updated.",
+      "reconfigure_unsupported": "Only the webhook entry can be reconfigured."
     }
   },
   "options": {
@@ -119,6 +142,14 @@
       },
       "next_expected_at": {
         "name": "Next ping expected"
+      },
+      "webhook_received": {
+        "name": "Webhook received"
+      }
+    },
+    "event": {
+      "events": {
+        "name": "Events"
       }
     }
   },
@@ -134,6 +165,10 @@
     "requires_pro": {
       "title": "Tracker.ru: API requires the Pro plan",
       "description": "Tracker.ru no longer gives API access to \"{title}\": the account is not on the Pro plan. Monitor sensors are unavailable; heartbeat entries keep pinging. The issue disappears after the first successful poll."
+    },
+    "bad_signature": {
+      "title": "Tracker.ru: webhook signature mismatch",
+      "description": "\"{title}\" received a webhook with a wrong signature: the secret in Home Assistant differs from the one in your Tracker.ru account. Update it via Reconfigure and press \"Test\" in the account. Until then Tracker.ru retries each event and burns the delivery limit."
     }
   },
   "services": {

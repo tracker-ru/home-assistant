@@ -10,6 +10,7 @@ API_BASE_URL: Final = "https://tracker.ru"
 CONF_KIND: Final = "kind"
 KIND_HEARTBEAT: Final = "heartbeat"
 KIND_API: Final = "api"
+KIND_WEBHOOK: Final = "webhook"
 
 CONF_PING_TOKEN: Final = "ping_token"
 CONF_PING_URL: Final = "ping_url"
@@ -18,6 +19,22 @@ CONF_MESSAGE: Final = "message"
 
 CONF_API_TOKEN: Final = "api_token"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
+
+CONF_WEBHOOK_ID: Final = "webhook_id"
+CONF_WEBHOOK_SECRET: Final = "webhook_secret"
+CONF_CLOUDHOOK: Final = "cloudhook"
+
+WEBHOOK_MAX_BODY: Final = 64 * 1024
+EVENT_TRACKER_RU: Final = "tracker_ru_event"
+WEBHOOK_EVENT_TYPES: Final = (
+    "url.down",
+    "url.recovery",
+    "ssl.expiring",
+    "ssl.renewed",
+    "apdex.degraded",
+    "apdex.recovered",
+    "test",
+)
 
 DEFAULT_PING_INTERVAL: Final = 60
 MIN_PING_INTERVAL: Final = 30

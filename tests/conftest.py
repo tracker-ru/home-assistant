@@ -9,14 +9,18 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from custom_components.tracker_ru.const import (
     CONF_API_TOKEN,
+    CONF_CLOUDHOOK,
     CONF_INTERVAL,
     CONF_KIND,
     CONF_MESSAGE,
     CONF_PING_TOKEN,
     CONF_SCAN_INTERVAL,
+    CONF_WEBHOOK_ID,
+    CONF_WEBHOOK_SECRET,
     DOMAIN,
     KIND_API,
     KIND_HEARTBEAT,
+    KIND_WEBHOOK,
 )
 
 # Фиктивный токен в реальном формате (32 hex).
@@ -24,6 +28,9 @@ PING_TOKEN = "0123456789abcdef0123456789abcdef"
 PING_URL = f"https://hb.tracker.ru/ping/{PING_TOKEN}"
 # Фиктивный PAT Sanctum в реальном формате: «id|40 символов».
 API_TOKEN = "42|" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
+# Фиктивные id и секрет вебхука в реальных форматах (64 hex).
+WEBHOOK_ID = "1a" * 32
+WEBHOOK_SECRET = "5e" * 32
 API_URLS = "https://tracker.ru/api/urls"
 API_HEARTBEATS = "https://tracker.ru/api/heartbeats"
 
@@ -149,4 +156,19 @@ def find_device(hass, identifier: str) -> dr.DeviceEntry | None:
             if (DOMAIN, identifier) in device.identifiers
         ),
         None,
+    )
+
+
+@pytest.fixture
+def webhook_entry() -> MockConfigEntry:
+    """Вебхук-entry (ещё не добавлена в hass)."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Tracker.ru Webhook",
+        data={
+            CONF_KIND: KIND_WEBHOOK,
+            CONF_WEBHOOK_ID: WEBHOOK_ID,
+            CONF_WEBHOOK_SECRET: WEBHOOK_SECRET,
+            CONF_CLOUDHOOK: False,
+        },
     )
