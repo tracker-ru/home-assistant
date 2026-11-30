@@ -133,6 +133,7 @@ class HeartbeatPinger:
         self._user_agent = user_agent
         self._session = async_get_clientsession(hass)
         self._busy = False
+        self._stopped = False
         self._cancel_retry: CALLBACK_TYPE | None = None
         self._message_warned = False
         self._listeners: list[CALLBACK_TYPE] = []
@@ -163,13 +164,15 @@ class HeartbeatPinger:
                 cancel_on_shutdown=True,
             )
         )
-        self.entry.async_on_unload(self._async_cancel_retry)
+        self.entry.async_on_unload(self._async_stop)
         self.entry.async_create_background_task(
             self.hass, self._async_tick(), f"{DOMAIN} first ping"
         )
 
     @callback
-    def _async_cancel_retry(self) -> None:
+    def _async_stop(self) -> None:
+        # Ответ пинга, пришедший после выгрузки entry, не создаёт repair-issue.
+        self._stopped = True
         if self._cancel_retry is not None:
             self._cancel_retry()
             self._cancel_retry = None
@@ -264,6 +267,8 @@ class HeartbeatPinger:
 
     @callback
     def _apply(self, result: PingResult) -> None:
+        if self._stopped:
+            return
         if result is PingResult.RATE_LIMITED:
             _LOGGER.warning(
                 "Пинг %s: Tracker.ru ограничил частоту (429), тик пропущен",

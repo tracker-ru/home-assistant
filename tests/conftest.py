@@ -46,7 +46,7 @@ def url_resource(url_id: int = 1, **overrides) -> dict:
         "period": 60,
         "active": True,
         "http_status": 200,
-        "uptime": 99.95,
+        "uptime": "99.95",  # DECIMAL без cast — строка, как на проде
         "error_status": None,
         "status_at": "2026-11-30T10:00:00+00:00",
         "error_at": None,
@@ -70,7 +70,7 @@ def heartbeat_resource(hb_id: int = 7, **overrides) -> dict:
         "active": True,
         "last_ping_at": "2026-11-30T10:00:00+00:00",
         "next_expected_at": "2026-11-30T10:05:00+00:00",
-        "uptime": 100,
+        "uptime": "100.00",
         "created_at": "2026-11-01T00:00:00+00:00",
     } | overrides
 

@@ -32,6 +32,9 @@ TO_REDACT = {
     # UrlResource: логин basic auth и имена заголовков владельца.
     "basic_auth_user",
     "custom_headers",
+    # Тексты ошибок и ключевое слово могут цитировать содержимое приватной страницы.
+    "error_status",
+    "expected_keyword",
 }
 
 

@@ -12,8 +12,12 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 )
 
 from homeassistant.const import STATE_OFF
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 
 from custom_components.tracker_ru.const import CONF_INTERVAL, CONF_MESSAGE, DOMAIN
 
@@ -319,3 +323,28 @@ async def test_pause_requires_monitor_device(
             DOMAIN, "pause_monitor", {"device_id": url_device}, blocking=True
         )
     assert err.value.translation_key == "api_entry_not_loaded"
+
+
+@pytest.mark.parametrize("service", ["pause_monitor", "resume_monitor"])
+async def test_pause_admin_only(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    api_entry: MockConfigEntry,
+    hass_read_only_user,
+    service: str,
+) -> None:
+    """Пауза меняет монитор в аккаунте — не-админу HA отказ, запросов к API нет."""
+    mock_api(aioclient_mock)
+    await _setup(hass, api_entry)
+    aioclient_mock.clear_requests()
+    device_id = await _monitor_device(hass, "42_url_1")
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            service,
+            {"device_id": device_id},
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert aioclient_mock.call_count == 0

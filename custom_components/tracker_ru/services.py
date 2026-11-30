@@ -142,13 +142,16 @@ async def _async_set_active(active: bool, call: ServiceCall) -> None:
 def async_setup_services(hass: HomeAssistant) -> None:
     """Зарегистрировать сервисы домена."""
     hass.services.async_register(DOMAIN, SERVICE_PING, _async_ping, PING_SCHEMA)
-    hass.services.async_register(
+    # Пауза меняет монитор в аккаунте Tracker.ru — только администраторам HA.
+    service.async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_PAUSE_MONITOR,
         partial(_async_set_active, False),
         MONITOR_SCHEMA,
     )
-    hass.services.async_register(
+    service.async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_RESUME_MONITOR,
         partial(_async_set_active, True),

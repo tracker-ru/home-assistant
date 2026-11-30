@@ -35,7 +35,8 @@ async def _poll(
 ) -> None:
     aioclient_mock.clear_requests()
     mock_api(aioclient_mock, **data)
-    freezer.tick(timedelta(seconds=60))
+    # Координатор округляет время следующего опроса вверх до секунды.
+    freezer.tick(timedelta(seconds=61))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
 
@@ -117,7 +118,7 @@ async def test_monitor_lifecycle(
     freezer: FrozenDateTimeFactory,
     api_entry: MockConfigEntry,
 ) -> None:
-    """Новый монитор — сущности без reload; пропавший — устройство отвязано."""
+    """Новый монитор — сущности без reload; пропал в двух опросах — устройства нет."""
     mock_api(aioclient_mock, urls=[url_resource(1)], heartbeats=[])
     await setup_entry(hass, api_entry)
     assert entity_id(hass, "binary_sensor", "42_url_2_availability") is None
@@ -135,6 +136,12 @@ async def test_monitor_lifecycle(
     assert device.name == "Магазин"
     assert device.configuration_url == "https://tracker.ru/my/urls/2"
     assert find_device(hass, "42_heartbeat_7")
+
+    await _poll(hass, aioclient_mock, freezer, urls=[url_resource(2)], heartbeats=[])
+    # Первый пропуск: устройство на месте, сущность недоступна.
+    assert find_device(hass, "42_url_1")
+    eid = entity_id(hass, "binary_sensor", "42_url_1_availability")
+    assert hass.states.get(eid).state == STATE_UNAVAILABLE
 
     await _poll(hass, aioclient_mock, freezer, urls=[url_resource(2)], heartbeats=[])
     assert find_device(hass, "42_url_1") is None
@@ -168,3 +175,25 @@ async def test_failed_poll_keeps_devices_and_marks_unavailable(
     eid = entity_id(hass, "binary_sensor", "42_url_1_availability")
     assert hass.states.get(eid).state == STATE_UNAVAILABLE
     assert find_device(hass, "42_url_1")
+
+
+async def test_monitor_back_after_one_missing_poll(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    api_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Пропал на один опрос и вернулся: устройство то же, сущности без дублей."""
+    mock_api(aioclient_mock, urls=[url_resource(1)])
+    await setup_entry(hass, api_entry)
+    device = find_device(hass, "42_url_1")
+
+    await _poll(hass, aioclient_mock, freezer, urls=[])
+    await _poll(hass, aioclient_mock, freezer, urls=[url_resource(1)])
+    await _poll(hass, aioclient_mock, freezer, urls=[])
+
+    assert find_device(hass, "42_url_1").id == device.id
+    eid = entity_id(hass, "binary_sensor", "42_url_1_availability")
+    assert hass.states.get(eid).state == STATE_UNAVAILABLE
+    assert "does not generate unique IDs" not in caplog.text

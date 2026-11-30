@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import hashlib
 import hmac
 import json
@@ -9,6 +10,7 @@ import sys
 from types import ModuleType
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -18,11 +20,14 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
 )
 
+from homeassistant.components import webhook as ha_webhook
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+from homeassistant.util.aiohttp import MockRequest
 
 from custom_components.tracker_ru.const import (
     CONF_CLOUDHOOK,
@@ -51,9 +56,18 @@ def _sign(body: bytes, secret: str = WEBHOOK_SECRET) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
+def _now() -> str:
+    return dt_util.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _payload(event: str = "test", **extra) -> bytes:
     # Как PHP json_encode: слеши экранированы — подпись считается по сырому телу.
-    data = {"event": event, "url": "https://example.com", "url_id": None} | extra
+    data = {
+        "event": event,
+        "url": "https://example.com",
+        "url_id": None,
+        "timestamp": _now(),
+    } | extra
     return json.dumps(data).replace("/", "\\/").encode()
 
 
@@ -79,10 +93,17 @@ async def _start_webhook_flow(hass: HomeAssistant):
     )
 
 
-async def _post(hass_client_no_auth, body: bytes, signature: str | None = None):
+async def _post(
+    hass_client_no_auth,
+    body: bytes,
+    signature: str | None = None,
+    *,
+    signed: bool = True,
+):
     client = await hass_client_no_auth()
     headers = {"Content-Type": "application/json"}
-    headers["X-Tracker-Signature"] = _sign(body) if signature is None else signature
+    if signed:
+        headers["X-Tracker-Signature"] = _sign(body) if signature is None else signature
     return await client.post(f"/api/webhook/{WEBHOOK_ID}", data=body, headers=headers)
 
 
@@ -396,3 +417,139 @@ async def test_unload_unregisters_webhook(
     await hass.async_block_till_done()
     assert resp.status == 200
     assert not bus_events
+
+
+async def _cloud_post(hass: HomeAssistant, body: bytes, signature: str):
+    """Запрос так, как его передаёт cloudhook Nabu Casa."""
+    return await ha_webhook.async_handle_webhook(
+        hass,
+        WEBHOOK_ID,
+        MockRequest(
+            content=body,
+            mock_source="cloud",
+            method="POST",
+            headers={"X-Tracker-Signature": signature},
+        ),
+    )
+
+
+async def test_cloudhook_request(
+    hass: HomeAssistant, webhook_entry: MockConfigEntry
+) -> None:
+    """MockRequest облака: без content_length, content — новый ридер на вызов."""
+    await setup_entry(hass, webhook_entry)
+    bus_events = async_capture_events(hass, "tracker_ru_event")
+    body = _payload("url.down", url_id=5, pad="x" * 20000)
+
+    resp = await _cloud_post(hass, body, _sign(body))
+    await hass.async_block_till_done()
+    assert resp.status == 200
+    assert len(bus_events) == 1
+    state = hass.states.get(
+        entity_id(hass, "event", f"{webhook_entry.entry_id}_events")
+    )
+    assert state.attributes["event_type"] == "url.down"
+
+    resp = await _cloud_post(hass, body, "sha256=" + "0" * 64)
+    await hass.async_block_till_done()
+    assert resp.status == 401
+    assert len(bus_events) == 1
+
+
+@pytest.mark.parametrize(
+    ("timestamp", "accepted"),
+    [
+        ("2026-11-30T11:46:00Z", True),  # ретрай Tracker.ru — 14 минут назад
+        ("2026-11-30T12:14:00+00:00", True),  # формат Laravel, часы впереди
+        ("2026-11-30T11:44:59Z", False),  # повтор старше 15 минут
+        ("2026-11-30T12:15:01Z", False),
+        ("2026-11-30T12:00:00", False),  # без часового пояса
+        ("not a date", False),
+        (None, False),
+    ],
+)
+async def test_replay_rejected(
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+    timestamp: str | None,
+    *,
+    accepted: bool,
+) -> None:
+    """Подписанное тело с timestamp дальше 15 минут → 200 без обработки."""
+    freezer.move_to("2026-11-30T12:00:00Z")
+    await setup_entry(hass, webhook_entry)
+    bus_events = async_capture_events(hass, "tracker_ru_event")
+    resp = await _post(hass_client_no_auth, _payload("test", timestamp=timestamp))
+    await hass.async_block_till_done()
+    # 200 в обоих случаях: на не-2xx Tracker.ru повторяет отправку.
+    assert resp.status == 200
+    assert len(bus_events) == int(accepted)
+
+
+async def test_unsigned_request_no_issue(
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    webhook_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Без заголовка подписи — 401, но без repair и warning."""
+    await setup_entry(hass, webhook_entry)
+    resp = await _post(hass_client_no_auth, _payload(), signed=False)
+    assert resp.status == 401
+    assert not ir.async_get(hass).issues
+    assert "подпись" not in caplog.text
+
+
+async def test_bad_signature_warning_rate_limited(
+    hass: HomeAssistant,
+    hass_client_no_auth,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Warning о неверной подписи — не чаще раза в 10 минут."""
+    await setup_entry(hass, webhook_entry)
+
+    def warnings() -> int:
+        return sum(
+            r.levelname == "WARNING" and "подпись не сходится" in r.getMessage()
+            for r in caplog.records
+        )
+
+    bad = "sha256=" + "0" * 64
+    for _ in range(3):
+        await _post(hass_client_no_auth, _payload(), bad)
+    assert warnings() == 1
+
+    freezer.tick(timedelta(minutes=9))
+    await _post(hass_client_no_auth, _payload(), bad)
+    assert warnings() == 1
+
+    freezer.tick(timedelta(minutes=1))
+    await _post(hass_client_no_auth, _payload(), bad)
+    assert warnings() == 2
+
+
+async def test_abandoned_flow_deletes_cloudhook(
+    hass: HomeAssistant, fake_cloud: ModuleType
+) -> None:
+    """Flow брошен на шаге вебхука → cloudhook удалён."""
+    hass.config.components.add("cloud")
+    result = await _start_webhook_flow(hass)
+    webhook_id = fake_cloud.async_get_or_create_cloudhook.await_args.args[1]
+    hass.config_entries.flow.async_abort(result["flow_id"])
+    await hass.async_block_till_done()
+    fake_cloud.async_delete_cloudhook.assert_awaited_once_with(hass, webhook_id)
+
+
+async def test_abandoned_flow_without_cloudhook(
+    hass: HomeAssistant, fake_cloud: ModuleType
+) -> None:
+    """Брошенный flow со своим доменом — удалять в облаке нечего."""
+    hass.config.external_url = EXTERNAL_URL
+    result = await _start_webhook_flow(hass)
+    hass.config_entries.flow.async_abort(result["flow_id"])
+    await hass.async_block_till_done()
+    fake_cloud.async_delete_cloudhook.assert_not_awaited()

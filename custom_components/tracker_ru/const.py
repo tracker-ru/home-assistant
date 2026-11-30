@@ -1,5 +1,6 @@
 """Константы интеграции Tracker.ru."""
 
+from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "tracker_ru"
@@ -25,6 +26,10 @@ CONF_WEBHOOK_SECRET: Final = "webhook_secret"
 CONF_CLOUDHOOK: Final = "cloudhook"
 
 WEBHOOK_MAX_BODY: Final = 64 * 1024
+# Устройство монитора удаляется, если монитора нет в стольких опросах подряд.
+STALE_DEVICE_POLLS: Final = 2
+# Подписанное тело старше — повтор: ретраи Tracker.ru укладываются в минуту.
+WEBHOOK_MAX_AGE: Final = timedelta(minutes=15)
 EVENT_TRACKER_RU: Final = "tracker_ru_event"
 WEBHOOK_EVENT_TYPES: Final = (
     "url.down",

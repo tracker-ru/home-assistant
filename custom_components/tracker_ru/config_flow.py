@@ -66,7 +66,12 @@ from .heartbeat import (
     mask_token,
     parse_ping_token,
 )
-from .webhook import CloudNotConnectedError, NoExternalHttpsError, async_webhook_url
+from .webhook import (
+    CloudNotConnectedError,
+    NoExternalHttpsError,
+    async_delete_cloudhook_id,
+    async_webhook_url,
+)
 
 _PING_ERRORS: dict[PingResult, str] = {
     PingResult.NOT_FOUND: "monitor_not_found",
@@ -180,6 +185,7 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Состояние шага вебхука между показами формы."""
         self._webhook: tuple[str, str, bool] | None = None
+        self._webhook_created = False
 
     @classmethod
     @callback
@@ -224,6 +230,7 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
             if secret is None:
                 errors[CONF_WEBHOOK_SECRET] = "invalid_secret"
             else:
+                self._webhook_created = True
                 return self.async_create_entry(
                     title="Tracker.ru Webhook",
                     data={
@@ -238,6 +245,16 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=_SECRET_SCHEMA,
             errors=errors,
             description_placeholders={"webhook_url": url},
+        )
+
+    @callback
+    def async_remove(self) -> None:
+        """Брошенный на шаге вебхука flow не оставляет cloudhook в Nabu Casa."""
+        if self._webhook is None or self._webhook_created or not self._webhook[2]:
+            return
+        self.hass.async_create_background_task(
+            async_delete_cloudhook_id(self.hass, self._webhook[0]),
+            f"{DOMAIN} delete cloudhook",
         )
 
     async def async_step_reconfigure(

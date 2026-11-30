@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+import math
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -15,7 +16,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTime
+from homeassistant.const import PERCENTAGE, Platform, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -37,7 +38,26 @@ def _timestamp(value: Any) -> datetime | None:
 
 
 def _number(value: Any) -> float | None:
-    return value if isinstance(value, int | float) else None
+    # uptime — DECIMAL без cast: API отдаёт строку «99.94».
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if not isinstance(value, float | str):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _http_status(url: dict[str, Any]) -> int | None:
+    # -1 — монитор ещё не проверялся.
+    status = url.get("http_status")
+    if isinstance(status, bool) or not isinstance(status, int) or status == -1:
+        return None
+    return status
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -51,9 +71,7 @@ URL_SENSORS: tuple[MonitorSensorDescription, ...] = (
     MonitorSensorDescription(
         key="http_status",
         translation_key="http_status",
-        value_fn=lambda url: (
-            url["http_status"] if isinstance(url.get("http_status"), int) else None
-        ),
+        value_fn=_http_status,
     ),
     MonitorSensorDescription(
         key="response_time",
@@ -120,7 +138,9 @@ async def async_setup_entry(
             ]
 
         entry.async_on_unload(
-            async_track_monitors(coordinator, async_add_entities, build)
+            async_track_monitors(
+                coordinator, Platform.SENSOR, async_add_entities, build
+            )
         )
     elif kind == KIND_WEBHOOK:
         async_add_entities(

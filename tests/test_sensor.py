@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
@@ -10,6 +11,8 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+
+from custom_components.tracker_ru.sensor import _number
 
 from .conftest import (
     entity_id,
@@ -100,3 +103,33 @@ async def test_heartbeat_sensors(
         _state(hass, "42_heartbeat_7_next_expected_at") == "2026-11-30T10:05:00+00:00"
     )
     assert _state(hass, "42_heartbeat_8_last_ping_at") == STATE_UNKNOWN
+
+
+async def test_pending_http_status_unknown(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    api_entry: MockConfigEntry,
+) -> None:
+    """http_status -1 (ещё не проверялся) → «Код ответа» unknown, а не -1."""
+    mock_api(aioclient_mock, urls=[url_resource(1, http_status=-1)])
+    await setup_entry(hass, api_entry)
+    assert _state(hass, "42_url_1_http_status") == STATE_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("99.94", 99.94),
+        ("100.00", 100.0),
+        (99.5, 99.5),
+        (123, 123),
+        (True, None),
+        ("abc", None),
+        ("nan", None),
+        (None, None),
+        ([1], None),
+    ],
+)
+def test_number(value: object, expected: float | None) -> None:
+    """Число из API: int/float как есть, числовая строка — float."""
+    assert _number(value) == expected

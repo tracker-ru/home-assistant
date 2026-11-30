@@ -44,6 +44,7 @@ SECRETS = (
     "user:pass",
     "url-secret",
     "/private/path",
+    "секрет-страницы",  # текст ошибки и ключевое слово
 )
 MONITOR_URL = "https://user:pass@site1.example/private/path?token=url-secret#frag"
 
@@ -81,7 +82,14 @@ async def test_api_diagnostics(
     """API: PAT, token/ping_url heartbeat и креды URL скрыты."""
     mock_api(
         aioclient_mock,
-        urls=[url_resource(1, url=MONITOR_URL)],
+        urls=[
+            url_resource(
+                1,
+                url=MONITOR_URL,
+                error_status="Ключевое слово «секрет-страницы» не найдено",
+                expected_keyword="секрет-страницы",
+            )
+        ],
         heartbeats=[
             heartbeat_resource(
                 7,
@@ -96,6 +104,7 @@ async def test_api_diagnostics(
     assert result["entry"]["data"]["api_token"] == "**REDACTED**"
     assert result["api"]["urls"][0]["url"] == "https://site1.example"
     assert result["api"]["urls"][0]["display_name"] is None
+    assert result["api"]["urls"][0]["error_status"] == "**REDACTED**"
     assert result["api"]["urls"][0]["basic_auth_user"] == "**REDACTED**"
     assert result["api"]["heartbeats"][0]["token"] == "**REDACTED**"
     assert result["api"]["last_update_success"] is True

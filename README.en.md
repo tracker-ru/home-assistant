@@ -62,7 +62,7 @@ data:
   message: "Power is back"
 ```
 
-Without `message`, the message template from the entry settings is used. The interval and the template can be changed in the entry's "Configure".
+Without `message`, the message template from the entry settings is used. While a scheduled ping is in flight, or the integration is waiting to retry after a failure (up to 10 seconds), the action answers "A ping is already in progress" and sends nothing — call it again in a few seconds. The interval and the template can be changed in the entry's "Configure".
 
 ### Monitor statuses (API)
 
@@ -88,9 +88,9 @@ Heartbeat monitors:
 - "Status" (`binary_sensor`) — on while pings arrive on time, off when the monitor is down. While the monitor is new or paused, the entity is unavailable;
 - "Last ping" and "Next ping expected".
 
-The integration polls the API every 60 seconds; change the interval in "Configure" (30 to 3600 seconds). Each poll makes two API requests. New monitors appear in Home Assistant without a restart; devices of deleted monitors are removed.
+The integration polls the API every 60 seconds; change the interval in "Configure" (30 to 3600 seconds). Each poll makes two API requests. New monitors appear in Home Assistant without a restart. When a monitor is missing from two polls in a row (deleted, or no longer shared with you), its device is removed. After a single miss its entities only become unavailable.
 
-The `tracker_ru.pause_monitor` and `tracker_ru.resume_monitor` actions pause and resume a URL monitor. They need the `urls:write` permission. Heartbeat monitors can only be paused in your Tracker.ru account: the action returns an error and leaves the monitor alone.
+The `tracker_ru.pause_monitor` and `tracker_ru.resume_monitor` actions pause and resume a URL monitor. They need the `urls:write` permission, and only a Home Assistant administrator can call them. Heartbeat monitors can only be paused in your Tracker.ru account: the action returns an error and leaves the monitor alone.
 
 ```yaml
 action: tracker_ru.pause_monitor
@@ -126,7 +126,7 @@ Entities:
 - "Events" (`event`) — the last Tracker.ru event, with its data in the attributes;
 - "Webhook received" (`sensor`) — the time of the last event with a valid signature.
 
-Event types: `url.down`, `url.recovery`, `ssl.expiring`, `ssl.renewed`, `apdex.degraded`, `apdex.recovered`, and `test` from the "Test" button. The integration ignores unknown events.
+Event types: `url.down`, `url.recovery`, `ssl.expiring`, `ssl.renewed`, `apdex.degraded`, `apdex.recovered`, and `test` from the "Test" button. The integration ignores unknown events. It also ignores events sent more than 15 minutes ago, so a replayed intercepted request cannot trigger an automation. This means the Home Assistant clock must be correct.
 
 Every event is also fired on the Home Assistant bus as `tracker_ru_event`: the Tracker.ru data plus `entry_id`. Example automation:
 
@@ -179,7 +179,7 @@ The integration raises issues in Settings → System → Repairs and clears them
 ## Security
 
 - The ping token, the API token, the webhook URL and the webhook secret are not written to the Home Assistant log. When a log line needs the ping token, only its first four characters are shown.
-- Diagnostics ("Download diagnostics" on the entry) hide the tokens, the webhook URL and secret, basic auth logins and monitor headers.
+- Diagnostics ("Download diagnostics" on the entry) hide the tokens, the webhook URL and secret, and the basic auth logins, headers, error texts and keywords of monitors. Monitor addresses are reduced to the scheme and host.
 - The webhook accepts only POST requests with a valid HMAC-SHA256 signature and a body of up to 64 KB.
 
 ## Support

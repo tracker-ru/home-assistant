@@ -18,6 +18,7 @@ from .const import (
     KIND_API,
     KIND_HEARTBEAT,
     KIND_WEBHOOK,
+    STALE_DEVICE_POLLS,
 )
 from .coordinator import TrackerCoordinator
 from .entity import MONITOR_URL, parse_monitor_identifier
@@ -66,10 +67,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS[kind])
 
+    missing: dict[str, int] = {}
+
     @callback
     def _async_remove_stale_devices() -> None:
         if coordinator.last_update_success:
-            async_remove_stale_devices(hass, entry, coordinator)
+            async_remove_stale_devices(hass, entry, coordinator, missing)
 
     _async_remove_stale_devices()
     entry.async_on_unload(coordinator.async_add_listener(_async_remove_stale_devices))
@@ -78,11 +81,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 @callback
 def async_remove_stale_devices(
-    hass: HomeAssistant, entry: ConfigEntry, coordinator: TrackerCoordinator
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    coordinator: TrackerCoordinator,
+    missing: dict[str, int],
 ) -> None:
-    """Отвязать от entry устройства пропавших мониторов (удалён, снят шаринг)."""
+    """Удалить устройства мониторов, пропавших из двух опросов подряд.
+
+    Один пустой ответ (сбой выборки на сервере) не сносит устройство вместе
+    с историей и настройками сущностей. `missing` — счётчик пропусков по device.id.
+    """
     registry = dr.async_get(hass)
     data = coordinator.data
+    absent: set[str] = set()
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
         for domain, identifier in device.identifiers:
             if (
@@ -92,10 +103,16 @@ def async_remove_stale_devices(
                 continue
             _, kind, monitor_id = parsed
             source = data.urls if kind == MONITOR_URL else data.heartbeats
-            if monitor_id not in source:
+            if monitor_id in source:
+                continue
+            absent.add(device.id)
+            missing[device.id] = missing.get(device.id, 0) + 1
+            if missing[device.id] >= STALE_DEVICE_POLLS:
                 # Устройство принадлежит только этой entry (id включает её unique_id).
                 # remove_config_entry_id устарел в HA 2026.10 — удаляем устройство.
                 registry.async_remove_device(device.id)
+    for device_id in set(missing) - absent:
+        del missing[device_id]
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

@@ -425,3 +425,29 @@ async def test_logs_never_contain_ping_url(
     assert "0123…" in caplog.text
     assert PING_TOKEN not in caplog.text
     assert "/ping/" not in caplog.text
+
+
+async def test_response_after_unload_ignored(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    heartbeat_entry: MockConfigEntry,
+) -> None:
+    """404 пришёл уже после выгрузки entry → repair-issue не создаётся."""
+    release = asyncio.Event()
+
+    async def slow(method, url, data):
+        await release.wait()
+        return AiohttpClientMockResponse(method, url, status=404)
+
+    aioclient_mock.post(PING_URL, side_effect=slow)
+    heartbeat_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(heartbeat_entry.entry_id)
+    await asyncio.sleep(0)
+    assert aioclient_mock.call_count == 1
+    pinger = heartbeat_entry.runtime_data
+
+    assert await hass.config_entries.async_unload(heartbeat_entry.entry_id)
+    release.set()
+    await hass.async_block_till_done()
+    assert pinger.last_result is None
+    assert not ir.async_get(hass).issues

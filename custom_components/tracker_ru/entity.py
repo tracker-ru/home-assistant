@@ -7,7 +7,9 @@ import re
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -156,11 +158,14 @@ class MonitorEntity(CoordinatorEntity[TrackerCoordinator]):
 @callback
 def async_track_monitors(
     coordinator: TrackerCoordinator,
+    platform: Platform,
     async_add_entities: Callable[[Iterable[Entity]], None],
     build: Callable[[str, int, dict[str, Any]], list[Entity]],
 ) -> Callable[[], None]:
     """Добавлять сущности новых мониторов без reload entry."""
-    known: set[tuple[str, int]] = set()
+    # Монитор → unique_id одной из его сущностей этой платформы.
+    known: dict[tuple[str, int], str] = {}
+    registry = er.async_get(coordinator.hass)
 
     @callback
     def _async_add_new() -> None:
@@ -168,13 +173,17 @@ def async_track_monitors(
         current = {(MONITOR_URL, i) for i in data.urls} | {
             (MONITOR_HEARTBEAT, i) for i in data.heartbeats
         }
-        # Пропавшие мониторы забываем: если вернутся, сущности добавятся заново.
-        known.intersection_update(current)
+        # Забываем монитор, когда его сущности ушли из реестра вместе с устройством
+        # (пропал из двух опросов): вернётся — сущности добавятся заново.
+        for key, unique_id in list(known.items()):
+            if registry.async_get_entity_id(platform, DOMAIN, unique_id) is None:
+                del known[key]
         new: list[Entity] = []
-        for kind, monitor_id in sorted(current - known):
+        for kind, monitor_id in sorted(current - known.keys()):
             source = data.urls if kind == MONITOR_URL else data.heartbeats
-            new.extend(build(kind, monitor_id, source[monitor_id]))
-            known.add((kind, monitor_id))
+            entities = build(kind, monitor_id, source[monitor_id])
+            new.extend(entities)
+            known[(kind, monitor_id)] = str(entities[0].unique_id)
         if new:
             async_add_entities(new)
 

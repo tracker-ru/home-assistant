@@ -9,6 +9,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -47,7 +48,9 @@ async def async_setup_entry(
             ]
 
         entry.async_on_unload(
-            async_track_monitors(coordinator, async_add_entities, build)
+            async_track_monitors(
+                coordinator, Platform.BINARY_SENSOR, async_add_entities, build
+            )
         )
 
 

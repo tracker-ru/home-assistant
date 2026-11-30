@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 import hashlib
 import hmac
@@ -30,12 +30,14 @@ from .const import (
     EVENT_TRACKER_RU,
     KIND_API,
     WEBHOOK_EVENT_TYPES,
+    WEBHOOK_MAX_AGE,
     WEBHOOK_MAX_BODY,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 SIGNATURE_HEADER = "X-Tracker-Signature"
+WARNING_INTERVAL = timedelta(minutes=10)
 
 
 class NoExternalHttpsError(Exception):
@@ -86,11 +88,17 @@ async def async_webhook_url(
 
 async def async_delete_cloudhook(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Удалить cloudhook удалённой entry."""
-    if not entry.data.get(CONF_CLOUDHOOK) or "cloud" not in hass.config.components:
+    if entry.data.get(CONF_CLOUDHOOK):
+        await async_delete_cloudhook_id(hass, entry.data[CONF_WEBHOOK_ID])
+
+
+async def async_delete_cloudhook_id(hass: HomeAssistant, webhook_id: str) -> None:
+    """Удалить cloudhook по webhook_id."""
+    if "cloud" not in hass.config.components:
         return
     from homeassistant.components import cloud  # noqa: PLC0415
 
-    await cloud.async_delete_cloudhook(hass, entry.data[CONF_WEBHOOK_ID])
+    await cloud.async_delete_cloudhook(hass, webhook_id)
 
 
 def signature_valid(secret: str, body: bytes, header: str) -> bool:
@@ -99,12 +107,24 @@ def signature_valid(secret: str, body: bytes, header: str) -> bool:
     return hmac.compare_digest(expected.encode(), header.encode())
 
 
+def _is_fresh(payload: dict[str, Any]) -> bool:
+    """`timestamp` из подписанного тела не дальше 15 минут от текущего времени."""
+    value = payload.get("timestamp")
+    sent = dt_util.parse_datetime(value) if isinstance(value, str) else None
+    if sent is None or sent.tzinfo is None:
+        return False
+    return abs(dt_util.utcnow() - sent) <= WEBHOOK_MAX_AGE
+
+
 async def _read_body(request: Request) -> bytes | None:
     """Тело не больше 64 КБ; None — если больше."""
-    if (request.content_length or 0) > WEBHOOK_MAX_BODY:
+    # Cloudhook (Nabu Casa) передаёт MockRequest: без content_length, а content —
+    # property, которая на каждый вызов отдаёт новый ридер с начала тела.
+    if (getattr(request, "content_length", None) or 0) > WEBHOOK_MAX_BODY:
         return None
+    reader = request.content
     body = b""
-    while chunk := await request.content.read(WEBHOOK_MAX_BODY + 1 - len(body)):
+    while chunk := await reader.read(WEBHOOK_MAX_BODY + 1 - len(body)):
         body += chunk
         if len(body) > WEBHOOK_MAX_BODY:
             return None
@@ -119,6 +139,7 @@ class WebhookReceiver:
         self.hass = hass
         self.entry = entry
         self.last_received: datetime | None = None
+        self._last_warning: datetime | None = None
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
 
     @callback
@@ -146,16 +167,20 @@ class WebhookReceiver:
             partial(webhook.async_unregister, self.hass, webhook_id)
         )
 
-    async def _async_handle(
+    async def _async_handle(  # noqa: PLR0911 — по ответу на каждый шаг проверки
         self, hass: HomeAssistant, webhook_id: str, request: Request
     ) -> Response:
         body = await _read_body(request)
         if body is None:
             _LOGGER.warning("Вебхук «%s»: тело больше 64 КБ", self.entry.title)
             return Response(status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-        header = request.headers.get(SIGNATURE_HEADER, "")
+        header = request.headers.get(SIGNATURE_HEADER)
+        if header is None:
+            # Чужой запрос без подписи: не повод для repair — секрет не виноват.
+            _LOGGER.debug("Вебхук «%s»: запрос без подписи", self.entry.title)
+            return Response(status=HTTPStatus.UNAUTHORIZED)
         if not signature_valid(self.entry.data[CONF_WEBHOOK_SECRET], body, header):
-            _LOGGER.warning("Вебхук «%s»: подпись не сходится", self.entry.title)
+            self._warn("Вебхук «%s»: подпись не сходится")
             issues.async_create(hass, issues.BAD_SIGNATURE, self.entry)
             return Response(status=HTTPStatus.UNAUTHORIZED)
         issues.async_delete(hass, issues.BAD_SIGNATURE, self.entry)
@@ -168,11 +193,25 @@ class WebhookReceiver:
         ):
             _LOGGER.debug("Вебхук «%s»: неизвестное событие", self.entry.title)
             return Response(status=HTTPStatus.OK)
+        if not _is_fresh(payload):
+            # Повтор старого подписанного тела. 200, а не 4xx: Tracker.ru
+            # повторяет любой не-2xx ответ и выжег бы лимит доставок.
+            self._warn("Вебхук «%s»: событие старше 15 минут, пропущено")
+            return Response(status=HTTPStatus.OK)
         # Отвечаем сразу, обработка — отдельной задачей (таймаут Tracker.ru 30 с).
         self.entry.async_create_background_task(
             hass, self._async_process(payload), f"{DOMAIN} webhook event"
         )
         return Response(status=HTTPStatus.OK)
+
+    def _warn(self, message: str) -> None:
+        """Warning не чаще раза в 10 минут, остальное — debug."""
+        now = dt_util.utcnow()
+        if self._last_warning is None or now - self._last_warning >= WARNING_INTERVAL:
+            self._last_warning = now
+            _LOGGER.warning(message, self.entry.title)
+        else:
+            _LOGGER.debug(message, self.entry.title)
 
     async def _async_process(self, payload: dict[str, Any]) -> None:
         _LOGGER.debug("Вебхук «%s»: %s", self.entry.title, payload["event"])
