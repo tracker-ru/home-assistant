@@ -126,7 +126,7 @@ Entities:
 - "Events" (`event`) — the last Tracker.ru event, with its data in the attributes;
 - "Webhook received" (`sensor`) — the time of the last event with a valid signature.
 
-Event types: `url.down`, `url.recovery`, `ssl.expiring`, `ssl.renewed`, `apdex.degraded`, `apdex.recovered`, and `test` from the "Test" button. The integration ignores unknown events. It also ignores events sent more than 15 minutes ago, so a replayed intercepted request cannot trigger an automation. So the Home Assistant clock must be synchronized (NTP): events older than 15 minutes are dropped.
+Event types: `url.down`, `url.recovery`, `ssl.expiring`, `ssl.renewed`, `apdex.degraded`, `apdex.recovered`, and `test` from the "Test" button. The integration ignores unknown events. A repeated delivery of the same event fires once. This happens when Tracker.ru did not get a response and sent the event again, or when someone replays an intercepted request. Events sent more than 15 minutes ago are ignored, so the Home Assistant clock must be synchronized (NTP). The integration remembers received events until Home Assistant restarts: a repeat that arrives right after a restart and within 15 minutes of sending fires again.
 
 Every event is also fired on the Home Assistant bus as `tracker_ru_event`: the Tracker.ru data plus `entry_id`. Example automation:
 

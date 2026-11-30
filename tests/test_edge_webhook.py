@@ -124,11 +124,6 @@ async def test_numeric_timestamp_rejected(
     assert not bus_events
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Дедупа нет: повтор того же подписанного тела в окне 15 мин "
-    "обрабатывается второй раз (находка QA S8, решение за лидом)",
-)
 async def test_duplicate_delivery_processed_once(
     hass: HomeAssistant,
     hass_client_no_auth,

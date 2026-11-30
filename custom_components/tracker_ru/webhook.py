@@ -38,6 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 
 SIGNATURE_HEADER = "X-Tracker-Signature"
 WARNING_INTERVAL = timedelta(minutes=10)
+# Отпечатков принятых тел в памяти: ретраи одного события приходят в пределах минут.
+DEDUP_MAX_SIZE = 256
 
 
 class NoExternalHttpsError(Exception):
@@ -107,13 +109,19 @@ def signature_valid(secret: str, body: bytes, header: str) -> bool:
     return hmac.compare_digest(expected.encode(), header.encode())
 
 
-def _is_fresh(payload: dict[str, Any]) -> bool:
-    """`timestamp` из подписанного тела не дальше 15 минут от текущего времени."""
+def _fresh_until(payload: dict[str, Any]) -> datetime | None:
+    """До какого момента тело проходит проверку свежести; None — уже не проходит.
+
+    `timestamp` из подписанного тела должен быть не дальше 15 минут от текущего
+    времени.
+    """
     value = payload.get("timestamp")
     sent = dt_util.parse_datetime(value) if isinstance(value, str) else None
     if sent is None or sent.tzinfo is None:
-        return False
-    return abs(dt_util.utcnow() - sent) <= WEBHOOK_MAX_AGE
+        return None
+    if abs(dt_util.utcnow() - sent) > WEBHOOK_MAX_AGE:
+        return None
+    return sent + WEBHOOK_MAX_AGE
 
 
 async def _read_body(request: Request) -> bytes | None:
@@ -141,6 +149,9 @@ class WebhookReceiver:
         self.last_received: datetime | None = None
         self._last_warning: datetime | None = None
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
+        # sha256 принятого тела → до какого момента его повтор прошёл бы проверку
+        # свежести. Порядок вставки = порядок вытеснения при переполнении.
+        self._seen: dict[str, datetime] = {}
 
     @callback
     def async_add_listener(
@@ -193,16 +204,33 @@ class WebhookReceiver:
         ):
             _LOGGER.debug("Вебхук «%s»: неизвестное событие", self.entry.title)
             return Response(status=HTTPStatus.OK)
-        if not _is_fresh(payload):
+        fresh_until = _fresh_until(payload)
+        if fresh_until is None:
             # Повтор старого подписанного тела. 200, а не 4xx: Tracker.ru
             # повторяет любой не-2xx ответ и выжег бы лимит доставок.
             self._warn("Вебхук «%s»: событие старше 15 минут, пропущено")
+            return Response(status=HTTPStatus.OK)
+        if self._is_duplicate(hashlib.sha256(body).hexdigest(), fresh_until):
+            # Ретрай Tracker.ru после потерянного ответа: то же тело байт в байт.
+            _LOGGER.debug("Вебхук «%s»: повтор доставки, пропущен", self.entry.title)
             return Response(status=HTTPStatus.OK)
         # Отвечаем сразу, обработка — отдельной задачей (таймаут Tracker.ru 30 с).
         self.entry.async_create_background_task(
             hass, self._async_process(payload), f"{DOMAIN} webhook event"
         )
         return Response(status=HTTPStatus.OK)
+
+    def _is_duplicate(self, digest: str, fresh_until: datetime) -> bool:
+        """Тело уже принималось; иначе запомнить его до конца окна свежести."""
+        now = dt_util.utcnow()
+        for key in [key for key, until in self._seen.items() if until < now]:
+            del self._seen[key]
+        if digest in self._seen:
+            return True
+        if len(self._seen) >= DEDUP_MAX_SIZE:
+            del self._seen[next(iter(self._seen))]
+        self._seen[digest] = fresh_until
+        return False
 
     def _warn(self, message: str) -> None:
         """Warning не чаще раза в 10 минут, остальное — debug."""

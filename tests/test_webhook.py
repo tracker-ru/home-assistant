@@ -38,6 +38,7 @@ from custom_components.tracker_ru.const import (
     KIND_API,
     KIND_WEBHOOK,
 )
+from custom_components.tracker_ru.webhook import DEDUP_MAX_SIZE, WebhookReceiver
 
 from .conftest import (
     WEBHOOK_ID,
@@ -547,3 +548,27 @@ async def test_abandoned_flow_without_cloudhook(
     hass.config_entries.flow.async_abort(result["flow_id"])
     await hass.async_block_till_done()
     fake_cloud.async_delete_cloudhook.assert_not_awaited()
+
+
+async def test_dedup_expiry_and_size_limit(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    webhook_entry: MockConfigEntry,
+) -> None:
+    """Отпечаток живёт до конца окна свежести; кэш не растёт сверх лимита."""
+    receiver = WebhookReceiver(hass, webhook_entry)
+    until = dt_util.utcnow() + timedelta(minutes=15)
+    assert not receiver._is_duplicate("a", until)
+    assert receiver._is_duplicate("a", until)
+
+    # После окна свежести отпечаток забыт.
+    freezer.tick(timedelta(minutes=15, seconds=1))
+    assert not receiver._is_duplicate("a", dt_util.utcnow() + timedelta(minutes=15))
+
+    # Переполнение вытесняет самый старый отпечаток.
+    until = dt_util.utcnow() + timedelta(minutes=15)
+    for i in range(DEDUP_MAX_SIZE):
+        receiver._is_duplicate(f"k{i}", until)
+    assert len(receiver._seen) == DEDUP_MAX_SIZE
+    assert "a" not in receiver._seen
+    assert receiver._is_duplicate(f"k{DEDUP_MAX_SIZE - 1}", until)

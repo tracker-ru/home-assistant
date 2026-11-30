@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from functools import partial
 
 import voluptuous as vol
@@ -38,6 +39,7 @@ PING_SCHEMA = vol.Schema(
     }
 )
 MONITOR_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string})
+TOGGLE_LOCKS = f"{DOMAIN}_toggle_locks"
 
 
 async def _async_ping(call: ServiceCall) -> None:
@@ -122,19 +124,32 @@ def _resolve_url_monitor(
     return entry.runtime_data, monitor_id
 
 
+def _toggle_lock(
+    hass: HomeAssistant, coordinator: TrackerCoordinator, url_id: int
+) -> asyncio.Lock:
+    """Один lock на монитор entry: toggle неидемпотентен."""
+    locks: dict[tuple[str, int], asyncio.Lock] = hass.data.setdefault(TOGGLE_LOCKS, {})
+    return locks.setdefault((coordinator.config_entry.entry_id, url_id), asyncio.Lock())
+
+
 async def _async_set_active(active: bool, call: ServiceCall) -> None:
-    """Пауза/возобновление URL-монитора: свежий GET, toggle только при отличии."""
+    """Пауза/возобновление URL-монитора: свежий GET, toggle только при отличии.
+
+    GET и toggle под одним lock: иначе два одновременных вызова увидят одно
+    состояние и сделают два toggle — монитор вернётся в исходное.
+    """
     coordinator, url_id = _resolve_url_monitor(call.hass, call.data[ATTR_DEVICE_ID])
-    try:
-        url = await coordinator.client.async_get_url(url_id)
-    except TrackerApiError as err:
-        raise _api_error(err, write=False) from err
-    if bool(url.get("active")) == active:
-        return
-    try:
-        await coordinator.client.async_toggle_url(url_id)
-    except TrackerApiError as err:
-        raise _api_error(err, write=True) from err
+    async with _toggle_lock(call.hass, coordinator, url_id):
+        try:
+            url = await coordinator.client.async_get_url(url_id)
+        except TrackerApiError as err:
+            raise _api_error(err, write=False) from err
+        if bool(url.get("active")) == active:
+            return
+        try:
+            await coordinator.client.async_toggle_url(url_id)
+        except TrackerApiError as err:
+            raise _api_error(err, write=True) from err
     await coordinator.async_request_refresh()
 
 

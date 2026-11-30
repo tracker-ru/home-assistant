@@ -112,11 +112,6 @@ async def test_pause_rejects_device_of_other_integration(
     assert aioclient_mock.call_count == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Нет блокировки GET+toggle: два одновременных pause_monitor дают два "
-    "toggle, монитор остаётся в работе (находка QA S8)",
-)
 async def test_concurrent_pause_toggles_once(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
