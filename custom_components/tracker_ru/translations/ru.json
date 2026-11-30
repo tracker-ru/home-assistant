@@ -4,7 +4,8 @@
       "user": {
         "title": "Tracker.ru",
         "menu_options": {
-          "heartbeat": "Heartbeat (Ping URL) — любой тариф"
+          "heartbeat": "Heartbeat (Ping URL) — любой тариф",
+          "api": "Статусы мониторов (API) — тариф Pro"
         }
       },
       "heartbeat": {
@@ -20,6 +21,23 @@
           "interval": "Не больше периода монитора в кабинете, оптимально — половина периода. От 30 до 86400 секунд.",
           "message": "Необязательно. До 64 символов, символы < > & \" ' удаляются. Можно использовать шаблон с состояниями сенсоров."
         }
+      },
+      "api": {
+        "title": "Статусы мониторов (API)",
+        "description": "Создайте в кабинете Tracker.ru токен с правами urls:read и heartbeats:read. Добавьте urls:write, если хотите ставить URL-мониторы на паузу из Home Assistant. Один аккаунт — одна запись: токен меняйте через повторную авторизацию, а не новой записью.",
+        "data": {
+          "api_token": "API-токен"
+        },
+        "data_description": {
+          "api_token": "Токен показывается один раз при создании."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Tracker.ru: новый API-токен",
+        "description": "API-токен отозван или неверен. Вставьте новый токен с правами urls:read и heartbeats:read.",
+        "data": {
+          "api_token": "API-токен"
+        }
       }
     },
     "error": {
@@ -27,15 +45,21 @@
       "monitor_not_found": "Монитор не найден или выключен. Проверьте ссылку в кабинете Tracker.ru.",
       "needs_secret": "Монитор требует секрет. Эта версия интеграции его не поддерживает.",
       "rate_limited": "Слишком много пингов. Попробуйте через минуту.",
-      "cannot_connect": "Tracker.ru недоступен, попробуйте позже."
+      "cannot_connect": "Tracker.ru недоступен, попробуйте позже.",
+      "invalid_token": "Это не похоже на API-токен Tracker.ru.",
+      "invalid_auth": "Токен неверен или отозван.",
+      "requires_pro": "API доступно на тарифе Pro.",
+      "missing_ability": "У токена нет прав: нужны urls:read и heartbeats:read.",
+      "forbidden": "Tracker.ru запретил доступ с этим токеном."
     },
     "abort": {
-      "already_configured": "Этот монитор уже добавлен."
+      "already_configured": "Этот монитор уже добавлен.",
+      "reauth_successful": "Токен обновлён."
     }
   },
   "options": {
     "step": {
-      "init": {
+      "heartbeat": {
         "title": "Heartbeat",
         "data": {
           "interval": "Интервал пинга",
@@ -44,6 +68,15 @@
         "data_description": {
           "interval": "Не больше периода монитора в кабинете, оптимально — половина периода. От 30 до 86400 секунд.",
           "message": "Необязательно. До 64 символов, символы < > & \" ' удаляются."
+        }
+      },
+      "api": {
+        "title": "Статусы мониторов (API)",
+        "data": {
+          "scan_interval": "Интервал опроса"
+        },
+        "data_description": {
+          "scan_interval": "От 30 до 3600 секунд. Каждый опрос — 2 запроса к API."
         }
       }
     }
@@ -68,6 +101,10 @@
     "needs_secret": {
       "title": "Tracker.ru: монитор требует секрет",
       "description": "Монитор «{title}» требует секретный заголовок. Эта версия интеграции его не поддерживает."
+    },
+    "requires_pro": {
+      "title": "Tracker.ru: API требует тариф Pro",
+      "description": "Tracker.ru больше не даёт доступ к API для «{title}»: аккаунт не на тарифе Pro. Сенсоры мониторов недоступны, heartbeat-записи продолжают пинговать. Предупреждение исчезнет после первого успешного опроса."
     }
   },
   "services": {
@@ -107,6 +144,24 @@
     },
     "ping_failed": {
       "message": "Tracker.ru отклонил пинг."
+    },
+    "invalid_auth": {
+      "message": "API-токен Tracker.ru неверен или отозван."
+    },
+    "requires_pro": {
+      "message": "API Tracker.ru доступно на тарифе Pro."
+    },
+    "missing_ability": {
+      "message": "У токена нет прав: нужны urls:read и heartbeats:read."
+    },
+    "forbidden": {
+      "message": "Tracker.ru запретил доступ с этим токеном."
+    },
+    "rate_limited": {
+      "message": "Превышен лимит запросов к API Tracker.ru."
+    },
+    "api_error": {
+      "message": "Ошибка API Tracker.ru: {error}"
     }
   }
 }

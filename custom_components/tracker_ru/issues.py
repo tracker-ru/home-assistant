@@ -13,7 +13,9 @@ from .const import DOMAIN
 MONITOR_NOT_FOUND: Final = "monitor_not_found"
 NEEDS_SECRET: Final = "needs_secret"  # noqa: S105 — ключ issue
 
-ALL_ISSUES: Final = (MONITOR_NOT_FOUND, NEEDS_SECRET)
+REQUIRES_PRO: Final = "requires_pro"
+
+ALL_ISSUES: Final = (MONITOR_NOT_FOUND, NEEDS_SECRET, REQUIRES_PRO)
 
 
 def _issue_id(issue: str, entry: ConfigEntry) -> str:

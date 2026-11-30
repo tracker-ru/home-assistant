@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 from typing import Any
 
@@ -14,7 +15,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
     OptionsFlowWithReload,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -22,19 +23,35 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
     TemplateSelector,
     TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
+from .api import (
+    TrackerApiClient,
+    TrackerApiError,
+    TrackerAuthError,
+    TrackerForbiddenError,
+    TrackerRateLimitError,
+    parse_token_id,
+)
 from .const import (
+    CONF_API_TOKEN,
     CONF_INTERVAL,
     CONF_KIND,
     CONF_MESSAGE,
     CONF_PING_TOKEN,
     CONF_PING_URL,
+    CONF_SCAN_INTERVAL,
     DEFAULT_PING_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    KIND_API,
     KIND_HEARTBEAT,
     MAX_PING_INTERVAL,
+    MAX_SCAN_INTERVAL,
     MIN_PING_INTERVAL,
+    MIN_SCAN_INTERVAL,
 )
 from .heartbeat import (
     PingResult,
@@ -51,16 +68,63 @@ _PING_ERRORS: dict[PingResult, str] = {
 }
 
 
-def _interval_selector() -> NumberSelector:
+_TOKEN_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_API_TOKEN): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        )
+    }
+)
+
+
+def _interval_selector(minimum: int, maximum: int) -> NumberSelector:
     return NumberSelector(
         NumberSelectorConfig(
-            min=MIN_PING_INTERVAL,
-            max=MAX_PING_INTERVAL,
+            min=minimum,
+            max=maximum,
             step=1,
             mode=NumberSelectorMode.BOX,
             unit_of_measurement="s",
         )
     )
+
+
+def _api_options_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_SCAN_INTERVAL,
+                default=defaults.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+            ): _interval_selector(MIN_SCAN_INTERVAL, MAX_SCAN_INTERVAL)
+        }
+    )
+
+
+async def _async_check_api_token(
+    hass: HomeAssistant, token: str
+) -> tuple[str | None, dict[str, str]]:
+    """Проверить PAT пробой; вернуть token_id и ошибки формы."""
+    token_id = parse_token_id(token)
+    if token_id is None:
+        return None, {CONF_API_TOKEN: "invalid_token"}
+    client = TrackerApiClient(
+        async_get_clientsession(hass), token.strip(), await async_user_agent(hass)
+    )
+    try:
+        await client.async_probe()
+    except TrackerAuthError:
+        error = "invalid_auth"
+    except TrackerForbiddenError as err:
+        error = (
+            err.code if err.code in ("requires_pro", "missing_ability") else "forbidden"
+        )
+    except TrackerRateLimitError:
+        error = "rate_limited"
+    except TrackerApiError:
+        error = "cannot_connect"
+    else:
+        return token_id, {}
+    return token_id, {"base": error}
 
 
 def _heartbeat_options_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -69,7 +133,7 @@ def _heartbeat_options_schema(defaults: dict[str, Any]) -> vol.Schema:
             vol.Required(
                 CONF_INTERVAL,
                 default=defaults.get(CONF_INTERVAL, DEFAULT_PING_INTERVAL),
-            ): _interval_selector(),
+            ): _interval_selector(MIN_PING_INTERVAL, MAX_PING_INTERVAL),
             vol.Optional(
                 CONF_MESSAGE,
                 description={"suggested_value": defaults.get(CONF_MESSAGE)},
@@ -95,13 +159,59 @@ class TrackerRuConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         """Options flow по типу entry."""
+        if config_entry.data[CONF_KIND] == KIND_API:
+            return ApiOptionsFlow()
         return HeartbeatOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Выбор режима."""
-        return self.async_show_menu(step_id="user", menu_options=[KIND_HEARTBEAT])
+        return self.async_show_menu(
+            step_id="user", menu_options=[KIND_HEARTBEAT, KIND_API]
+        )
+
+    async def async_step_api(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Принять токен API (Pro) с правами urls:read и heartbeats:read."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = user_input[CONF_API_TOKEN].strip()
+            token_id, errors = await _async_check_api_token(self.hass, token)
+            if not errors:
+                await self.async_set_unique_id(token_id)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title="Tracker.ru API",
+                    data={CONF_KIND: KIND_API, CONF_API_TOKEN: token},
+                    options={CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL},
+                )
+        return self.async_show_form(
+            step_id="api", data_schema=_TOKEN_SCHEMA, errors=errors
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Токен отозван — попросить новый."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Новый токен заменяет старый в data; unique_id не меняется."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = user_input[CONF_API_TOKEN].strip()
+            _, errors = await _async_check_api_token(self.hass, token)
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    self._get_reauth_entry(), data_updates={CONF_API_TOKEN: token}
+                )
+        return self.async_show_form(
+            step_id="reauth_confirm", data_schema=_TOKEN_SCHEMA, errors=errors
+        )
 
     async def async_step_heartbeat(
         self, user_input: dict[str, Any] | None = None
@@ -150,12 +260,40 @@ class HeartbeatOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Форма опций."""
+        """Точка входа options flow."""
+        return await self.async_step_heartbeat()
+
+    async def async_step_heartbeat(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Форма опций heartbeat."""
         if user_input is not None:
             return self.async_create_entry(
                 data=_normalize_heartbeat_options(user_input)
             )
         return self.async_show_form(
-            step_id="init",
+            step_id="heartbeat",
             data_schema=_heartbeat_options_schema(dict(self.config_entry.options)),
+        )
+
+
+class ApiOptionsFlow(OptionsFlowWithReload):
+    """Опции API: интервал опроса."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Точка входа options flow."""
+        return await self.async_step_api()
+
+    async def async_step_api(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Форма опций API."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+            )
+        return self.async_show_form(
+            step_id="api", data_schema=_api_options_schema(self.config_entry.options)
         )

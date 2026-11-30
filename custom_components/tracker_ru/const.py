@@ -5,18 +5,30 @@ from typing import Final
 DOMAIN: Final = "tracker_ru"
 
 HEARTBEAT_BASE_URL: Final = "https://hb.tracker.ru"
+API_BASE_URL: Final = "https://tracker.ru"
 
 CONF_KIND: Final = "kind"
 KIND_HEARTBEAT: Final = "heartbeat"
+KIND_API: Final = "api"
 
 CONF_PING_TOKEN: Final = "ping_token"
 CONF_PING_URL: Final = "ping_url"
 CONF_INTERVAL: Final = "interval"
 CONF_MESSAGE: Final = "message"
 
+CONF_API_TOKEN: Final = "api_token"
+CONF_SCAN_INTERVAL: Final = "scan_interval"
+
 DEFAULT_PING_INTERVAL: Final = 60
 MIN_PING_INTERVAL: Final = 30
 MAX_PING_INTERVAL: Final = 86400
+
+DEFAULT_SCAN_INTERVAL: Final = 60
+MIN_SCAN_INTERVAL: Final = 30
+MAX_SCAN_INTERVAL: Final = 3600
+
+API_TIMEOUT: Final = 15
+API_PER_PAGE: Final = 100
 
 # Таймаут HTTP всегда меньше минимального интервала пинга.
 PING_TIMEOUT: Final = 10

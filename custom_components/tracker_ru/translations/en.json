@@ -4,7 +4,8 @@
       "user": {
         "title": "Tracker.ru",
         "menu_options": {
-          "heartbeat": "Heartbeat (Ping URL) — any plan"
+          "heartbeat": "Heartbeat (Ping URL) — any plan",
+          "api": "Monitor statuses (API) — Pro plan"
         }
       },
       "heartbeat": {
@@ -20,6 +21,23 @@
           "interval": "No longer than the monitor period in your account; half of the period is optimal. From 30 to 86400 seconds.",
           "message": "Optional. Up to 64 characters, the characters < > & \" ' are removed. You can use a template with sensor states."
         }
+      },
+      "api": {
+        "title": "Monitor statuses (API)",
+        "description": "Create a token in your Tracker.ru account with the urls:read and heartbeats:read permissions. Add urls:write if you want to pause URL monitors from Home Assistant. One account — one entry: replace the token via re-authentication, not a new entry.",
+        "data": {
+          "api_token": "API token"
+        },
+        "data_description": {
+          "api_token": "The token is shown once when it is created."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Tracker.ru: new API token",
+        "description": "The API token was revoked or is invalid. Paste a new token with the urls:read and heartbeats:read permissions.",
+        "data": {
+          "api_token": "API token"
+        }
       }
     },
     "error": {
@@ -27,15 +45,21 @@
       "monitor_not_found": "Monitor not found or disabled. Check the link in your Tracker.ru account.",
       "needs_secret": "The monitor requires a secret. This version of the integration does not support it.",
       "rate_limited": "Too many pings. Try again in a minute.",
-      "cannot_connect": "Tracker.ru is unavailable. Try again later."
+      "cannot_connect": "Tracker.ru is unavailable. Try again later.",
+      "invalid_token": "This does not look like a Tracker.ru API token.",
+      "invalid_auth": "The token is invalid or revoked.",
+      "requires_pro": "The API is available on the Pro plan.",
+      "missing_ability": "The token lacks permissions: urls:read and heartbeats:read are required.",
+      "forbidden": "Tracker.ru denied access with this token."
     },
     "abort": {
-      "already_configured": "This monitor is already added."
+      "already_configured": "This monitor is already added.",
+      "reauth_successful": "The token was updated."
     }
   },
   "options": {
     "step": {
-      "init": {
+      "heartbeat": {
         "title": "Heartbeat",
         "data": {
           "interval": "Ping interval",
@@ -44,6 +68,15 @@
         "data_description": {
           "interval": "No longer than the monitor period in your account; half of the period is optimal. From 30 to 86400 seconds.",
           "message": "Optional. Up to 64 characters, the characters < > & \" ' are removed."
+        }
+      },
+      "api": {
+        "title": "Monitor statuses (API)",
+        "data": {
+          "scan_interval": "Polling interval"
+        },
+        "data_description": {
+          "scan_interval": "From 30 to 3600 seconds. Each poll uses 2 API requests."
         }
       }
     }
@@ -68,6 +101,10 @@
     "needs_secret": {
       "title": "Tracker.ru: monitor requires a secret",
       "description": "The monitor \"{title}\" requires a secret header. This version of the integration does not support it."
+    },
+    "requires_pro": {
+      "title": "Tracker.ru: API requires the Pro plan",
+      "description": "Tracker.ru no longer gives API access to \"{title}\": the account is not on the Pro plan. Monitor sensors are unavailable; heartbeat entries keep pinging. The issue disappears after the first successful poll."
     }
   },
   "services": {
@@ -107,6 +144,24 @@
     },
     "ping_failed": {
       "message": "Tracker.ru rejected the ping."
+    },
+    "invalid_auth": {
+      "message": "The Tracker.ru API token is invalid or revoked."
+    },
+    "requires_pro": {
+      "message": "The Tracker.ru API is available on the Pro plan."
+    },
+    "missing_ability": {
+      "message": "The token lacks permissions: urls:read and heartbeats:read are required."
+    },
+    "forbidden": {
+      "message": "Tracker.ru denied access with this token."
+    },
+    "rate_limited": {
+      "message": "The Tracker.ru API rate limit was exceeded."
+    },
+    "api_error": {
+      "message": "Tracker.ru API error: {error}"
     }
   }
 }
