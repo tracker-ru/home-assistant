@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
@@ -13,6 +13,7 @@ from . import issues
 from .api import TrackerApiClient
 from .const import CONF_API_TOKEN, CONF_KIND, DOMAIN, KIND_API, KIND_HEARTBEAT
 from .coordinator import TrackerCoordinator
+from .entity import MONITOR_URL, parse_monitor_identifier
 from .heartbeat import HeartbeatPinger, async_user_agent
 from .services import async_setup_services
 
@@ -20,7 +21,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS: dict[str, list[Platform]] = {
     KIND_HEARTBEAT: [Platform.BINARY_SENSOR, Platform.SENSOR],
-    KIND_API: [],
+    KIND_API: [Platform.BINARY_SENSOR, Platform.SENSOR],
 }
 
 
@@ -48,7 +49,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS[kind])
+
+    @callback
+    def _async_remove_stale_devices() -> None:
+        if coordinator.last_update_success:
+            async_remove_stale_devices(hass, entry, coordinator)
+
+    _async_remove_stale_devices()
+    entry.async_on_unload(coordinator.async_add_listener(_async_remove_stale_devices))
     return True
+
+
+@callback
+def async_remove_stale_devices(
+    hass: HomeAssistant, entry: ConfigEntry, coordinator: TrackerCoordinator
+) -> None:
+    """Отвязать от entry устройства пропавших мониторов (удалён, снят шаринг)."""
+    registry = dr.async_get(hass)
+    data = coordinator.data
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        for domain, identifier in device.identifiers:
+            if (
+                domain != DOMAIN
+                or (parsed := parse_monitor_identifier(identifier)) is None
+            ):
+                continue
+            _, kind, monitor_id = parsed
+            source = data.urls if kind == MONITOR_URL else data.heartbeats
+            if monitor_id not in source:
+                registry.async_update_device(
+                    device.id, remove_config_entry_id=entry.entry_id
+                )
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

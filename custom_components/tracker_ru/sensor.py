@@ -2,15 +2,91 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
-from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass
+from homeassistant.components.sensor import (
+    RestoreSensor,
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_KIND, KIND_HEARTBEAT
-from .entity import HeartbeatEntity
+from .const import CONF_KIND, KIND_API, KIND_HEARTBEAT
+from .coordinator import TrackerCoordinator
+from .entity import MONITOR_URL, HeartbeatEntity, MonitorEntity, async_track_monitors
+
+
+def _timestamp(value: Any) -> datetime | None:
+    return dt_util.parse_datetime(value) if isinstance(value, str) else None
+
+
+def _number(value: Any) -> float | None:
+    return value if isinstance(value, int | float) else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class MonitorSensorDescription(SensorEntityDescription):
+    """Описание сенсора монитора: как достать значение из ресурса API."""
+
+    value_fn: Callable[[dict[str, Any]], Any]
+
+
+URL_SENSORS: tuple[MonitorSensorDescription, ...] = (
+    MonitorSensorDescription(
+        key="http_status",
+        translation_key="http_status",
+        value_fn=lambda url: (
+            url["http_status"] if isinstance(url.get("http_status"), int) else None
+        ),
+    ),
+    MonitorSensorDescription(
+        key="response_time",
+        translation_key="response_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MILLISECONDS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda url: _number(url.get("last_response_ms")),
+    ),
+    MonitorSensorDescription(
+        key="uptime",
+        translation_key="uptime",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda url: _number(url.get("uptime")),
+    ),
+)
+
+SSL_SENSOR = MonitorSensorDescription(
+    key="ssl_expiry",
+    translation_key="ssl_expiry",
+    device_class=SensorDeviceClass.TIMESTAMP,
+    value_fn=lambda url: _timestamp(url.get("ssl_expired_at")),
+)
+
+HEARTBEAT_SENSORS: tuple[MonitorSensorDescription, ...] = (
+    MonitorSensorDescription(
+        key="last_ping_at",
+        translation_key="last_ping_at",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda hb: _timestamp(hb.get("last_ping_at")),
+    ),
+    MonitorSensorDescription(
+        key="next_expected_at",
+        translation_key="next_expected_at",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda hb: _timestamp(hb.get("next_expected_at")),
+    ),
+)
 
 
 async def async_setup_entry(
@@ -19,8 +95,27 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Добавить сенсоры entry."""
-    if entry.data[CONF_KIND] == KIND_HEARTBEAT:
+    kind = entry.data[CONF_KIND]
+    if kind == KIND_HEARTBEAT:
         async_add_entities([LastPingSensor(entry.runtime_data, "last_ping")])
+    elif kind == KIND_API:
+        coordinator: TrackerCoordinator = entry.runtime_data
+
+        def build(kind: str, monitor_id: int, monitor: dict[str, Any]) -> list[Entity]:
+            if kind != MONITOR_URL:
+                descriptions = HEARTBEAT_SENSORS
+            else:
+                descriptions = URL_SENSORS
+                if str(monitor.get("url", "")).startswith("https://"):
+                    descriptions += (SSL_SENSOR,)
+            return [
+                MonitorSensor(coordinator, kind, monitor_id, description)
+                for description in descriptions
+            ]
+
+        entry.async_on_unload(
+            async_track_monitors(coordinator, async_add_entities, build)
+        )
 
 
 class LastPingSensor(HeartbeatEntity, RestoreSensor):
@@ -41,3 +136,30 @@ class LastPingSensor(HeartbeatEntity, RestoreSensor):
     def native_value(self) -> datetime | None:
         """Время последнего принятого пинга."""
         return self._pinger.last_ping or self._restored
+
+
+class MonitorSensor(MonitorEntity, SensorEntity):
+    """Сенсор монитора из API."""
+
+    entity_description: MonitorSensorDescription
+
+    def __init__(
+        self,
+        coordinator: TrackerCoordinator,
+        kind: str,
+        monitor_id: int,
+        description: MonitorSensorDescription,
+    ) -> None:
+        """Привязать описание к монитору."""
+        super().__init__(coordinator, kind, monitor_id, description.key)
+        self.entity_description = description
+        if description.key == "http_status" and (
+            (self.monitor or {}).get("monitor_type") == "tcp"
+        ):
+            # У TCP-монитора кода ответа нет — сенсор выключен по умолчанию.
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    def native_value(self) -> Any:
+        """Значение из ресурса монитора."""
+        return self.entity_description.value_fn(self.monitor)

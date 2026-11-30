@@ -36,5 +36,7 @@ PING_RETRY_DELAY: Final = 10
 MESSAGE_MAX_LENGTH: Final = 64
 
 SERVICE_PING: Final = "ping"
+SERVICE_PAUSE_MONITOR: Final = "pause_monitor"
+SERVICE_RESUME_MONITOR: Final = "resume_monitor"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_MESSAGE: Final = "message"

@@ -31,15 +31,10 @@ from .conftest import API_HEARTBEATS, API_URLS, mock_api
 NEW_TOKEN = "43|" + "z" * 40
 
 
-async def _setup(
-    hass: HomeAssistant, entry: MockConfigEntry, *, listen: bool = True
-) -> None:
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    if listen and entry.state is ConfigEntryState.LOADED:
-        # Опрос идёт, только пока есть подписчики (сущности появятся в S4).
-        entry.async_on_unload(entry.runtime_data.async_add_listener(lambda: None))
 
 
 async def _advance(
@@ -204,7 +199,7 @@ async def test_first_refresh_failure_retries_setup(
 ) -> None:
     """Нет Pro при старте → setup откладывается, repair-issue создан."""
     aioclient_mock.get(API_URLS, status=403, json={"code": "requires_pro"})
-    await _setup(hass, api_entry, listen=False)
+    await _setup(hass, api_entry)
     assert api_entry.state is ConfigEntryState.SETUP_RETRY
     assert _requires_pro_issue(hass, api_entry) is not None
 
@@ -216,7 +211,7 @@ async def test_api_options_flow(
 ) -> None:
     """Интервал опроса 30…3600, по умолчанию 60; смена → reload."""
     mock_api(aioclient_mock)
-    await _setup(hass, api_entry, listen=False)
+    await _setup(hass, api_entry)
     result = await hass.config_entries.options.async_init(api_entry.entry_id)
     assert result["step_id"] == "api"
     result = await hass.config_entries.options.async_configure(
@@ -235,7 +230,7 @@ async def test_ping_service_rejects_api_entry(
 ) -> None:
     """Сервис ping для API-entry → ServiceValidationError."""
     mock_api(aioclient_mock)
-    await _setup(hass, api_entry, listen=False)
+    await _setup(hass, api_entry)
     with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(
             DOMAIN, "ping", {"config_entry_id": api_entry.entry_id}, blocking=True

@@ -85,11 +85,40 @@
     "binary_sensor": {
       "ping_ok": {
         "name": "Пинг доходит"
+      },
+      "availability": {
+        "name": "Доступность",
+        "state_attributes": {
+          "error": {
+            "name": "Ошибка"
+          }
+        }
+      },
+      "heartbeat_status": {
+        "name": "Статус"
       }
     },
     "sensor": {
       "last_ping": {
         "name": "Последний пинг"
+      },
+      "http_status": {
+        "name": "Код ответа"
+      },
+      "response_time": {
+        "name": "Время ответа"
+      },
+      "uptime": {
+        "name": "Uptime 7 д"
+      },
+      "ssl_expiry": {
+        "name": "SSL истекает"
+      },
+      "last_ping_at": {
+        "name": "Последний пинг"
+      },
+      "next_expected_at": {
+        "name": "Следующий пинг ожидается"
       }
     }
   },
@@ -119,6 +148,26 @@
         "message": {
           "name": "Сообщение",
           "description": "До 64 символов. Если не указано, берётся шаблон сообщения из настроек."
+        }
+      }
+    },
+    "pause_monitor": {
+      "name": "Поставить монитор на паузу",
+      "description": "Ставит URL-монитор Tracker.ru на паузу. Нужно право токена urls:write. Heartbeat-мониторы ставятся на паузу в кабинете Tracker.ru.",
+      "fields": {
+        "device_id": {
+          "name": "Монитор",
+          "description": "Устройство URL-монитора."
+        }
+      }
+    },
+    "resume_monitor": {
+      "name": "Возобновить монитор",
+      "description": "Возобновляет URL-монитор Tracker.ru после паузы. Нужно право токена urls:write.",
+      "fields": {
+        "device_id": {
+          "name": "Монитор",
+          "description": "Устройство URL-монитора."
         }
       }
     }
@@ -162,6 +211,24 @@
     },
     "api_error": {
       "message": "Ошибка API Tracker.ru: {error}"
+    },
+    "missing_urls_write": {
+      "message": "Добавьте токену право urls:write, чтобы ставить мониторы на паузу из Home Assistant."
+    },
+    "no_monitor_permission": {
+      "message": "Нет прав на изменение этого монитора."
+    },
+    "plan_limit": {
+      "message": "Достигнут лимит тарифа: {message}"
+    },
+    "not_monitor_device": {
+      "message": "Выберите устройство-монитор Tracker.ru."
+    },
+    "heartbeat_pause_unsupported": {
+      "message": "Пауза heartbeat-мониторов — в кабинете Tracker.ru."
+    },
+    "api_entry_not_loaded": {
+      "message": "API-запись Tracker.ru для этого монитора не загружена."
     }
   }
 }

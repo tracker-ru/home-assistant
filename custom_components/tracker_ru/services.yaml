@@ -10,3 +10,19 @@ ping:
       example: "Свет появился"
       selector:
         text:
+
+pause_monitor:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: tracker_ru
+
+resume_monitor:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: tracker_ru

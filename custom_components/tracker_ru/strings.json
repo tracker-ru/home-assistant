@@ -85,11 +85,40 @@
     "binary_sensor": {
       "ping_ok": {
         "name": "Ping delivered"
+      },
+      "availability": {
+        "name": "Availability",
+        "state_attributes": {
+          "error": {
+            "name": "Error"
+          }
+        }
+      },
+      "heartbeat_status": {
+        "name": "Status"
       }
     },
     "sensor": {
       "last_ping": {
         "name": "Last ping"
+      },
+      "http_status": {
+        "name": "Response code"
+      },
+      "response_time": {
+        "name": "Response time"
+      },
+      "uptime": {
+        "name": "Uptime 7 days"
+      },
+      "ssl_expiry": {
+        "name": "SSL expires"
+      },
+      "last_ping_at": {
+        "name": "Last ping"
+      },
+      "next_expected_at": {
+        "name": "Next ping expected"
       }
     }
   },
@@ -119,6 +148,26 @@
         "message": {
           "name": "Message",
           "description": "Up to 64 characters. If omitted, the message template from the settings is used."
+        }
+      }
+    },
+    "pause_monitor": {
+      "name": "Pause monitor",
+      "description": "Pauses a URL monitor in Tracker.ru. Requires the urls:write token permission. Heartbeat monitors are paused in your Tracker.ru account.",
+      "fields": {
+        "device_id": {
+          "name": "Monitor",
+          "description": "The URL monitor device."
+        }
+      }
+    },
+    "resume_monitor": {
+      "name": "Resume monitor",
+      "description": "Resumes a paused URL monitor in Tracker.ru. Requires the urls:write token permission.",
+      "fields": {
+        "device_id": {
+          "name": "Monitor",
+          "description": "The URL monitor device."
         }
       }
     }
@@ -162,6 +211,24 @@
     },
     "api_error": {
       "message": "Tracker.ru API error: {error}"
+    },
+    "missing_urls_write": {
+      "message": "Add the urls:write permission to the token to pause monitors from Home Assistant."
+    },
+    "no_monitor_permission": {
+      "message": "No permission to change this monitor."
+    },
+    "plan_limit": {
+      "message": "Plan limit reached: {message}"
+    },
+    "not_monitor_device": {
+      "message": "Choose a Tracker.ru monitor device."
+    },
+    "heartbeat_pause_unsupported": {
+      "message": "Pausing heartbeat monitors is done in your Tracker.ru account."
+    },
+    "api_entry_not_loaded": {
+      "message": "The Tracker.ru API entry for this monitor is not loaded."
     }
   }
 }

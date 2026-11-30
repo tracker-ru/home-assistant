@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+
 from custom_components.tracker_ru.const import (
     CONF_API_TOKEN,
     CONF_INTERVAL,
@@ -121,4 +123,30 @@ def api_entry() -> MockConfigEntry:
         unique_id="42",
         data={CONF_KIND: KIND_API, CONF_API_TOKEN: API_TOKEN},
         options={CONF_SCAN_INTERVAL: 60},
+    )
+
+
+def entity_id(hass, platform: str, unique_id: str) -> str | None:
+    """entity_id по unique_id из реестра."""
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, unique_id)
+
+
+async def setup_entry(hass, entry: MockConfigEntry) -> None:
+    """Добавить entry в hass и дождаться setup."""
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+def find_device(hass, identifier: str) -> dr.DeviceEntry | None:
+    """Устройство по идентификатору домена (совместимо с HA 2026.3 и новее)."""
+    registry = dr.async_get(hass)
+    return next(
+        (
+            device
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
+            if (DOMAIN, identifier) in device.identifiers
+        ),
+        None,
     )
