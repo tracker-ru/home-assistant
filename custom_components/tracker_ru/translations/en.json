@@ -62,7 +62,7 @@
       "invalid_ping_url": "Paste the Ping URL from the monitor page or its 32-character token.",
       "monitor_not_found": "Monitor not found or disabled. Check the link in your Tracker.ru account.",
       "needs_secret": "The monitor requires a secret. This version of the integration does not support it.",
-      "rate_limited": "Too many pings. Try again in a minute.",
+      "rate_limited": "Too many requests to Tracker.ru. Try again in a minute.",
       "cannot_connect": "Tracker.ru is unavailable. Try again later.",
       "invalid_token": "This does not look like a Tracker.ru API token.",
       "invalid_auth": "The token is invalid or revoked.",
