@@ -75,7 +75,7 @@ async def test_heartbeat_flow_creates_entry(
     assert method.lower() == "post"
     assert str(url) == PING_URL
     assert data is None
-    assert headers["User-Agent"].startswith("HomeAssistant-TrackerRu/0.1.0 ")
+    assert headers["User-Agent"].startswith("HomeAssistant-TrackerRu/0.1.1 ")
 
 
 @pytest.mark.parametrize(
