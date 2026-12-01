@@ -66,6 +66,8 @@ Without `message`, the message template from the entry settings is used. While a
 
 ### Monitor statuses (API)
 
+> The API tokens screen in the Tracker.ru account is still in development. Until it ships there is no way to get a token for the API mode: use heartbeat and webhook instead. This section will point to the screen once it is available.
+
 Requires the Pro plan and a Tracker.ru API token with these permissions:
 
 - `urls:read` and `heartbeats:read` — required;

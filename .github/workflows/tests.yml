@@ -1,7 +1,9 @@
-# До публикации (#1721) — только ручной запуск: репо приватный, минуты Actions платные.
 name: Tests
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
