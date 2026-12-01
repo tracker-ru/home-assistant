@@ -66,12 +66,12 @@ Without `message`, the message template from the entry settings is used. While a
 
 ### Monitor statuses (API)
 
-> The API tokens screen in the Tracker.ru account is still in development. Until it ships there is no way to get a token for the API mode: use heartbeat and webhook instead. This section will point to the screen once it is available.
-
 Requires the Pro plan and a Tracker.ru API token with these permissions:
 
 - `urls:read` and `heartbeats:read` — required;
 - `urls:write` — if you want to pause URL monitors from Home Assistant.
+
+Create the token in your account: [Settings](https://tracker.ru/my/settings) → "API tokens" → "Create token". Tick the `urls:read` and `heartbeats:read` permissions, and `urls:write` for pausing. The token is shown only once: copy it right away.
 
 No other permissions are needed. Create a dedicated token for Home Assistant: Home Assistant stores it in plain text in `.storage` and in backups. A dedicated token is easy to revoke without touching your other integrations.
 
